@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'app_config.dart';
@@ -17,20 +19,30 @@ import 'splash_admin_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SplashConfig initialSplash = const SplashConfig();
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = prefs.getString('2s_splash_config');
+    if (cached != null && cached.isNotEmpty) {
+      initialSplash = SplashConfig.fromMap(jsonDecode(cached) as Map<String, dynamic>);
+    }
+  } catch (_) {}
+
   if (AppConfig.useFirebase) {
     await Firebase.initializeApp(options: AppConfig.firebaseAndroidOptions);
   }
-  runApp(const TwoSMemberApp());
+  runApp(TwoSMemberApp(initialSplash: initialSplash));
 }
 
 class TwoSMemberApp extends StatefulWidget {
-  const TwoSMemberApp({super.key});
+  final SplashConfig initialSplash;
+  const TwoSMemberApp({super.key, required this.initialSplash});
   @override
   State<TwoSMemberApp> createState() => _TwoSMemberAppState();
 }
 
 class _TwoSMemberAppState extends State<TwoSMemberApp> {
-  final AppDataController ctrl = AppDataController();
+  late final AppDataController ctrl = AppDataController()..splashConfig = widget.initialSplash;
   bool _splashDone = false;
   bool _skippedToGuest = false;
 
@@ -56,11 +68,7 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
             },
           );
         } else if (ctrl.isGuest && !_skippedToGuest) {
-          screen = AuthPage(
-            key: const ValueKey('auth'),
-            ctrl: ctrl,
-            onSkipToDashboard: () => setState(() => _skippedToGuest = true),
-          );
+          screen = AuthPage(key: const ValueKey('auth'), ctrl: ctrl, onSkipToDashboard: () => setState(() => _skippedToGuest = true));
         } else {
           screen = MainShell(key: const ValueKey('main'), ctrl: ctrl);
         }
@@ -68,11 +76,7 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: AppConfig.appName,
-          theme: ThemeData(
-            useMaterial3: true,
-            scaffoldBackgroundColor: JpColors.creamBg,
-            colorScheme: ColorScheme.fromSeed(seedColor: JpColors.orange, primary: JpColors.navy),
-          ),
+          theme: ThemeData(useMaterial3: true, scaffoldBackgroundColor: JpColors.creamBg, colorScheme: ColorScheme.fromSeed(seedColor: JpColors.orange, primary: JpColors.navy)),
           home: AnimatedSwitcher(duration: const Duration(milliseconds: 350), child: screen),
         );
       },
@@ -85,12 +89,7 @@ class SplashScreenPage extends StatefulWidget {
   final SplashConfig config;
   final VoidCallback onComplete;
 
-  const SplashScreenPage({
-    super.key,
-    required this.ctrl,
-    required this.config,
-    required this.onComplete,
-  });
+  const SplashScreenPage({super.key, required this.ctrl, required this.config, required this.onComplete});
 
   @override
   State<SplashScreenPage> createState() => _SplashScreenPageState();
@@ -98,9 +97,7 @@ class SplashScreenPage extends StatefulWidget {
 
 class _SplashScreenPageState extends State<SplashScreenPage> {
   VideoPlayerController? _vc;
-  bool _videoReady = false;
-  bool _timerDone = false;
-  bool _completed = false;
+  bool _videoReady = false, _videoFailed = false, _timerDone = false, _completed = false;
   Timer? _timer;
 
   @override
@@ -114,12 +111,8 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
   @override
   void didUpdateWidget(covariant SplashScreenPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.config.type != widget.config.type || oldWidget.config.mediaUrl != widget.config.mediaUrl) {
-      _initMedia();
-    }
-    if (oldWidget.config.durationSeconds != widget.config.durationSeconds) {
-      _restartTimer();
-    }
+    if (oldWidget.config.type != widget.config.type || oldWidget.config.mediaUrl != widget.config.mediaUrl) _initMedia();
+    if (oldWidget.config.durationSeconds != widget.config.durationSeconds) _restartTimer();
   }
 
   void _restartTimer() {
@@ -141,7 +134,7 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
   Future<void> _initMedia() async {
     await _vc?.dispose();
     _vc = null;
-    if (mounted) setState(() => _videoReady = false);
+    if (mounted) setState(() { _videoReady = false; _videoFailed = false; });
 
     if (widget.config.type == 'video' && widget.config.mediaUrl.isNotEmpty) {
       try {
@@ -153,7 +146,7 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
         await c.play();
         if (mounted && _vc == c) setState(() => _videoReady = true);
       } catch (_) {
-        if (mounted) setState(() => _videoReady = false);
+        if (mounted) setState(() { _videoReady = false; _videoFailed = true; });
       }
     }
   }
@@ -166,66 +159,59 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
     super.dispose();
   }
 
-  Widget _defaultSplashBody() {
-    return JpBackdrop(
-      topFuji: true,
-      bottomFuji: true,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-          child: Column(
-            children: [
-              const SizedBox(height: 18),
-              const TwoSMemberLogo(scale: 1.15),
-              const SizedBox(height: 8),
-              const Text('Member Lebih Untung, Bersama 2S', style: TextStyle(color: JpColors.navy, fontWeight: FontWeight.w700, fontSize: 13.5)),
-              const Spacer(),
-              const JpMascotBadge(bubbleText: 'Nikmati Berbagai Keuntungan Menarik hanya di 2S Member!'),
-              const Spacer(),
-              const SizedBox(height: 60),
-            ],
+  Widget _defaultSplashBody() => JpBackdrop(
+        topFuji: true,
+        bottomFuji: true,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+            child: Column(children: const [
+              SizedBox(height: 18),
+              TwoSMemberLogo(scale: 1.15),
+              SizedBox(height: 8),
+              Text('Member Lebih Untung, Bersama 2S', style: TextStyle(color: JpColors.navy, fontWeight: FontWeight.w700, fontSize: 13.5)),
+              Spacer(),
+              JpMascotBadge(bubbleText: 'Nikmati Berbagai Keuntungan Menarik hanya di 2S Member!'),
+              Spacer(),
+              SizedBox(height: 60),
+            ]),
           ),
         ),
-      ),
-    );
+      );
+
+  Widget _buildMediaLayer(SplashConfig cfg) {
+    if (cfg.type == 'image' && cfg.mediaUrl.isNotEmpty) {
+      return Image.network(
+        cfg.mediaUrl,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        loadingBuilder: (_, child, p) => p == null ? child : Container(color: JpColors.creamBg, child: const Center(child: CircularProgressIndicator(color: JpColors.orange))),
+        errorBuilder: (_, __, ___) => _defaultSplashBody(),
+      );
+    }
+    if (cfg.type == 'video' && cfg.mediaUrl.isNotEmpty) {
+      if (_videoFailed) return _defaultSplashBody();
+      if (_vc != null && _videoReady) {
+        return FittedBox(fit: BoxFit.cover, child: SizedBox(width: _vc!.value.size.width, height: _vc!.value.size.height, child: VideoPlayer(_vc!)));
+      }
+      return Container(color: JpColors.creamBg, child: const Center(child: CircularProgressIndicator(color: JpColors.orange)));
+    }
+    return _defaultSplashBody();
   }
 
   @override
   Widget build(BuildContext context) {
     final cfg = widget.config;
-    final hasCustomMedia = (cfg.type == 'image' || cfg.type == 'video') && cfg.mediaUrl.isNotEmpty;
+    final hasCustom = (cfg.type == 'image' || cfg.type == 'video') && cfg.mediaUrl.isNotEmpty;
 
     return Scaffold(
+      backgroundColor: JpColors.creamBg,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Fallback Default 2S selalu ada di lapisan dasar (anti blank saat offline/loading)
-          _defaultSplashBody(),
-
-          if (cfg.type == 'image' && cfg.mediaUrl.isNotEmpty)
-            Image.network(
-              cfg.mediaUrl,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-            ),
-
-          if (cfg.type == 'video' && _vc != null && _videoReady)
-            AnimatedOpacity(
-              opacity: _videoReady ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 250),
-              child: FittedBox(
-                fit: BoxFit.cover,
-                child: SizedBox(
-                  width: _vc!.value.size.width,
-                  height: _vc!.value.size.height,
-                  child: VideoPlayer(_vc!),
-                ),
-              ),
-            ),
-
-          if (hasCustomMedia)
+          _buildMediaLayer(cfg),
+          if (hasCustom)
             Positioned(
               top: MediaQuery.of(context).padding.top + 12,
               right: 16,
@@ -243,8 +229,6 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
                 ),
               ),
             ),
-
-          // Progress Bar & Teks Promo Opsional di Bawah
           Positioned(
             left: 28,
             right: 28,
@@ -266,23 +250,13 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
                   curve: Curves.easeOutCubic,
                   builder: (_, val, __) => ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: LinearProgressIndicator(
-                      value: val,
-                      minHeight: 7,
-                      backgroundColor: Colors.white.withValues(alpha: 0.5),
-                      valueColor: const AlwaysStoppedAnimation<Color>(JpColors.orange),
-                    ),
+                    child: LinearProgressIndicator(value: val, minHeight: 7, backgroundColor: Colors.white.withValues(alpha: 0.5), valueColor: const AlwaysStoppedAnimation<Color>(JpColors.orange)),
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Memuat aplikasi...',
-                  style: TextStyle(
-                    color: hasCustomMedia ? Colors.white : JpColors.navyMuted,
-                    fontSize: 12,
-                    fontStyle: FontStyle.italic,
-                    shadows: hasCustomMedia ? const [Shadow(color: Colors.black54, blurRadius: 4)] : null,
-                  ),
+                  style: TextStyle(color: hasCustom ? Colors.white : JpColors.navyMuted, fontSize: 12, fontStyle: FontStyle.italic, shadows: hasCustom ? const [Shadow(color: Colors.black54, blurRadius: 4)] : null),
                 ),
               ],
             ),
@@ -305,20 +279,8 @@ void promptLoginDialog(BuildContext context, AppDataController ctrl, String acti
       content: Text('Untuk $actionName, silakan Login atau Daftar akun 2S Member terlebih dahulu.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Nanti')),
-        OutlinedButton(
-          onPressed: () {
-            Navigator.pop(ctx);
-            openAuthPage(context, ctrl, tab: 1);
-          },
-          child: const Text('Daftar'),
-        ),
-        FilledButton(
-          onPressed: () {
-            Navigator.pop(ctx);
-            openAuthPage(context, ctrl, tab: 0);
-          },
-          child: const Text('Login'),
-        ),
+        OutlinedButton(onPressed: () { Navigator.pop(ctx); openAuthPage(context, ctrl, tab: 1); }, child: const Text('Daftar')),
+        FilledButton(onPressed: () { Navigator.pop(ctx); openAuthPage(context, ctrl, tab: 0); }, child: const Text('Login')),
       ],
     ),
   );
@@ -330,19 +292,13 @@ Future<void> sendNotaToWhatsapp(AppDataController ctrl, ServiceOrder s) async {
   if (phone.length < 9) return;
   final claimLine = (!s.claimUsed && s.claimCode.isNotEmpty) ? '\nKode Klaim: ${s.claimCode}' : '';
   final text = '*e-Nota 2S Service Handphone*\n'
-      'No. Nota  : ${s.invoiceNo}\n'
-      'Tgl/Jam   : ${ctrl.formatDateTime(s.createdAt)}\n'
-      'Pelanggan : ${s.customerName.isEmpty ? "-" : s.customerName}\n'
-      'Unit HP   : ${s.fullDeviceName}\n'
-      'Kerusakan : ${s.complaint}\n'
-      'Perbaikan : ${s.replacedPart}\n'
-      'Status    : ${s.status}\n'
-      'Garansi   : ${s.warrantyDays} Hari\n'
-      'Harga     : ${ctrl.formatRupiah(s.totalCost)}\n'
+      'No. Nota  : ${s.invoiceNo}\nTgl/Jam   : ${ctrl.formatDateTime(s.createdAt)}\n'
+      'Pelanggan : ${s.customerName.isEmpty ? "-" : s.customerName}\nUnit HP   : ${s.fullDeviceName}\n'
+      'Kerusakan : ${s.complaint}\nPerbaikan : ${s.replacedPart}\nStatus    : ${s.status}\n'
+      'Garansi   : ${s.warrantyDays} Hari\nHarga     : ${ctrl.formatRupiah(s.totalCost)}\n'
       'Pembayaran: ${s.paymentStatus} (Dibayar: ${ctrl.formatRupiah(s.paidAmount)}, Sisa: ${ctrl.formatRupiah(s.remainingPayment)})$claimLine\n\n'
       'Terima kasih telah servis di 2S Service Handphone!';
-  final url = Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}');
-  await launchUrl(url, mode: LaunchMode.externalApplication);
+  await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
 }
 
 class MainShell extends StatefulWidget {
@@ -356,58 +312,30 @@ class _MainShellState extends State<MainShell> {
   int _tab = 0;
 
   void _openCreateNota({String? initialQr}) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CreateNotaPage(
-          ctrl: widget.ctrl,
-          initialQrRaw: initialQr,
-          onSendWa: (s) => sendNotaToWhatsapp(widget.ctrl, s),
-        ),
-      ),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (_) => CreateNotaPage(ctrl: widget.ctrl, initialQrRaw: initialQr, onSendWa: (s) => sendNotaToWhatsapp(widget.ctrl, s))));
   }
 
   Future<void> _scanAndOpenNota() async {
     final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const QrScannerPage()));
-    if (!mounted || raw == null) return;
-    _openCreateNota(initialQr: raw);
+    if (mounted && raw != null) _openCreateNota(initialQr: raw);
   }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      HomeServiceTab(ctrl: widget.ctrl),
-      StoreTab(ctrl: widget.ctrl),
-      GamesMissionTab(ctrl: widget.ctrl),
-      LeaderboardAffiliateTab(ctrl: widget.ctrl),
-      ProfileTab(ctrl: widget.ctrl),
-    ];
+    final pages = [HomeServiceTab(ctrl: widget.ctrl), StoreTab(ctrl: widget.ctrl), GamesMissionTab(ctrl: widget.ctrl), LeaderboardAffiliateTab(ctrl: widget.ctrl), ProfileTab(ctrl: widget.ctrl)];
     return Scaffold(
       appBar: AppBar(
         backgroundColor: JpColors.creamLight,
         title: const Text('2S Member', style: TextStyle(fontWeight: FontWeight.w800, color: JpColors.navy)),
         actions: [
           if (widget.ctrl.isGuest)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilledButton.tonal(onPressed: () => openAuthPage(context, widget.ctrl, tab: 0), child: const Text('Login / Daftar')),
-            )
+            Padding(padding: const EdgeInsets.only(right: 8), child: FilledButton.tonal(onPressed: () => openAuthPage(context, widget.ctrl, tab: 0), child: const Text('Login / Daftar')))
           else if (widget.ctrl.canUseAdmin) ...[
             if (widget.ctrl.isAdminMode) ...[
-              IconButton(
-                tooltip: 'Kelola Splash Screen',
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: widget.ctrl))),
-                icon: const Icon(Icons.wallpaper, color: JpColors.navy),
-              ),
+              IconButton(tooltip: 'Kelola Splash Screen', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: widget.ctrl))), icon: const Icon(Icons.wallpaper, color: JpColors.navy)),
               IconButton(tooltip: 'Scan QR Buat Nota', onPressed: _scanAndOpenNota, icon: const Icon(Icons.qr_code_scanner, color: JpColors.orange)),
             ],
-            Row(
-              children: [
-                const Text('Kasir', style: TextStyle(fontSize: 12)),
-                Switch(value: widget.ctrl.isAdminMode, onChanged: (v) => setState(() => widget.ctrl.isAdminMode = v)),
-              ],
-            ),
+            Row(children: [const Text('Kasir', style: TextStyle(fontSize: 12)), Switch(value: widget.ctrl.isAdminMode, onChanged: (v) => setState(() => widget.ctrl.isAdminMode = v))]),
           ],
         ],
       ),
@@ -471,24 +399,19 @@ class HomeServiceTab extends StatelessWidget {
             color: JpColors.navy,
             child: Padding(
               padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(children: [Icon(Icons.card_giftcard, color: JpColors.gold), SizedBox(width: 8), Text('Mode Tamu • Promo Member Baru', style: TextStyle(color: JpColors.gold, fontWeight: FontWeight.bold))]),
-                  const SizedBox(height: 8),
-                  const Text('Selamat Datang di 2S Service HP!', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  const Text('Login atau Daftar untuk melacak progres servis (Before/After), e-Nota, garansi, QR Member, & Store.', style: TextStyle(color: Colors.white70)),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white), onPressed: () => openAuthPage(context, ctrl, tab: 0), child: const Text('Login', style: TextStyle(fontWeight: FontWeight.bold)))),
-                      const SizedBox(width: 10),
-                      Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)), onPressed: () => openAuthPage(context, ctrl, tab: 1), child: const Text('Daftar (+150 Poin)'))),
-                    ],
-                  ),
-                ],
-              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Row(children: [Icon(Icons.card_giftcard, color: JpColors.gold), SizedBox(width: 8), Text('Mode Tamu • Promo Member Baru', style: TextStyle(color: JpColors.gold, fontWeight: FontWeight.bold))]),
+                const SizedBox(height: 8),
+                const Text('Selamat Datang di 2S Service HP!', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                const Text('Login atau Daftar untuk melacak progres servis (Before/After), e-Nota, garansi, QR Member, & Store.', style: TextStyle(color: Colors.white70)),
+                const SizedBox(height: 14),
+                Row(children: [
+                  Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white), onPressed: () => openAuthPage(context, ctrl, tab: 0), child: const Text('Login', style: TextStyle(fontWeight: FontWeight.bold)))),
+                  const SizedBox(width: 10),
+                  Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)), onPressed: () => openAuthPage(context, ctrl, tab: 1), child: const Text('Daftar (+150 Poin)'))),
+                ]),
+              ]),
             ),
           ),
           const SizedBox(height: 16),
@@ -511,38 +434,28 @@ class HomeServiceTab extends StatelessWidget {
           color: JpColors.navy,
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Halo, ${u.name}', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)), Chip(label: Text('${u.tier} Member'))]),
-                const SizedBox(height: 6),
-                Text('${u.points} Poin', style: const TextStyle(color: JpColors.gold, fontSize: 26, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: ctrl.canCheckInToday()
-                            ? () async {
-                                final pts = await ctrl.performDailyCheckIn();
-                                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Check-in sukses! +$pts Poin')));
-                              }
-                            : null,
-                        icon: const Icon(Icons.calendar_today, size: 18),
-                        label: Text(ctrl.canCheckInToday() ? 'Check-in (${u.checkInStreak}/7)' : 'Sudah Check-in', overflow: TextOverflow.ellipsis),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white),
-                      onPressed: () => showMemberQrDialog(context, u),
-                      icon: const Icon(Icons.qr_code_2, size: 20),
-                      label: const Text('QR Saya'),
-                    ),
-                  ],
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Halo, ${u.name}', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)), Chip(label: Text('${u.tier} Member'))]),
+              const SizedBox(height: 6),
+              Text('${u.points} Poin', style: const TextStyle(color: JpColors.gold, fontSize: 26, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: ctrl.canCheckInToday()
+                        ? () async {
+                            final pts = await ctrl.performDailyCheckIn();
+                            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Check-in sukses! +$pts Poin')));
+                          }
+                        : null,
+                    icon: const Icon(Icons.calendar_today, size: 18),
+                    label: Text(ctrl.canCheckInToday() ? 'Check-in (${u.checkInStreak}/7)' : 'Sudah Check-in', overflow: TextOverflow.ellipsis),
+                  ),
                 ),
-              ],
-            ),
+                const SizedBox(width: 8),
+                FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white), onPressed: () => showMemberQrDialog(context, u), icon: const Icon(Icons.qr_code_2, size: 20), label: const Text('QR Saya')),
+              ]),
+            ]),
           ),
         ),
         if (ctrl.isAdminMode) ...[
@@ -551,18 +464,15 @@ class HomeServiceTab extends StatelessWidget {
             color: Colors.amber.withValues(alpha: 0.16),
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Rekap Kas Servis & Sparepart (Kasir)', style: TextStyle(fontWeight: FontWeight.w800, color: JpColors.navy)),
-                  const SizedBox(height: 6),
-                  Text('• Masuk Kas Toko (Bayar Pelanggan): ${ctrl.formatRupiah(ctrl.totalCashInFromCustomers)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.green)),
-                  Text('• Beli Sparepart (Kas Toko)       : ${ctrl.formatRupiah(ctrl.totalSparepartFromCash)}', style: const TextStyle(fontSize: 12.5)),
-                  Text('• Beli Sparepart (TF dari Owner)  : ${ctrl.formatRupiah(ctrl.totalSparepartFromOwner)}', style: const TextStyle(fontSize: 12.5)),
-                  const Divider(height: 12),
-                  Text('Sisa Kas Bersih Toko: ${ctrl.formatRupiah(ctrl.netStoreCash)}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: JpColors.navy)),
-                ],
-              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Rekap Kas Servis & Sparepart (Kasir)', style: TextStyle(fontWeight: FontWeight.w800, color: JpColors.navy)),
+                const SizedBox(height: 6),
+                Text('• Masuk Kas Toko (Bayar Pelanggan): ${ctrl.formatRupiah(ctrl.totalCashInFromCustomers)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.green)),
+                Text('• Beli Sparepart (Kas Toko)       : ${ctrl.formatRupiah(ctrl.totalSparepartFromCash)}', style: const TextStyle(fontSize: 12.5)),
+                Text('• Beli Sparepart (TF dari Owner)  : ${ctrl.formatRupiah(ctrl.totalSparepartFromOwner)}', style: const TextStyle(fontSize: 12.5)),
+                const Divider(height: 12),
+                Text('Sisa Kas Bersih Toko: ${ctrl.formatRupiah(ctrl.netStoreCash)}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: JpColors.navy)),
+              ]),
             ),
           ),
         ],
@@ -578,67 +488,49 @@ class HomeServiceTab extends StatelessWidget {
                 onTap: () => _openProgress(context, s),
                 child: Padding(
                   padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(s.invoiceNo, style: const TextStyle(fontWeight: FontWeight.bold)),
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              Chip(label: Text(s.status, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
-                              Chip(
-                                backgroundColor: s.paymentStatus == 'Lunas' ? Colors.green.withValues(alpha: 0.15) : Colors.orange.withValues(alpha: 0.15),
-                                label: Text(s.paymentStatus, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: s.paymentStatus == 'Lunas' ? Colors.green[800] : Colors.orange[900])),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      Text('${ctrl.formatDateTime(s.createdAt)}${s.customerName.isNotEmpty ? " • ${s.customerName}" : ""}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-                      if (ctrl.isAdminMode)
-                        Text('HP: ${s.customerPhone}${(!s.claimUsed && s.claimCode.isNotEmpty) ? " • Klaim: ${s.claimCode}" : ""}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E56A0))),
-                      if (s.beforePhotoUrl.isNotEmpty || s.afterPhotoUrl.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            if (s.beforePhotoUrl.isNotEmpty) Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(s.beforePhotoUrl, height: 85, fit: BoxFit.cover))),
-                            if (s.beforePhotoUrl.isNotEmpty && s.afterPhotoUrl.isNotEmpty) const SizedBox(width: 8),
-                            if (s.afterPhotoUrl.isNotEmpty) Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(s.afterPhotoUrl, height: 85, fit: BoxFit.cover))),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 6),
-                      Text(s.fullDeviceName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                      Text('Kerusakan: ${s.complaint}'),
-                      Text('Perbaikan: ${s.replacedPart}'),
-                      Text('Harga: ${ctrl.formatRupiah(s.totalCost)}${s.remainingPayment > 0 ? " (Sisa: ${ctrl.formatRupiah(s.remainingPayment)})" : ""}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
-                      if (ctrl.isAdminMode && s.sparepartCost > 0)
-                        Text('Modal Sparepart: ${ctrl.formatRupiah(s.sparepartCost)} (${s.sparepartSource})', style: const TextStyle(fontSize: 12, color: Colors.deepOrange, fontWeight: FontWeight.w600)),
-                      Text(
-                        s.status == 'Selesai' || s.status == 'Diambil' ? 'Garansi: Sisa ${s.remainingWarrantyDays} hari (dari ${s.warrantyDays} hr)' : 'Garansi ${s.warrantyDays} hari (aktif setelah selesai)',
-                        style: TextStyle(color: s.remainingWarrantyDays > 0 ? Colors.green : Colors.red),
-                      ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Text(s.invoiceNo, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Wrap(spacing: 6, children: [
+                        Chip(label: Text(s.status, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
+                        Chip(backgroundColor: s.paymentStatus == 'Lunas' ? Colors.green.withValues(alpha: 0.15) : Colors.orange.withValues(alpha: 0.15), label: Text(s.paymentStatus, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: s.paymentStatus == 'Lunas' ? Colors.green[800] : Colors.orange[900]))),
+                      ]),
+                    ]),
+                    Text('${ctrl.formatDateTime(s.createdAt)}${s.customerName.isNotEmpty ? " • ${s.customerName}" : ""}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                    if (ctrl.isAdminMode)
+                      Text('HP: ${s.customerPhone}${(!s.claimUsed && s.claimCode.isNotEmpty) ? " • Klaim: ${s.claimCode}" : ""}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E56A0))),
+                    if (s.beforePhotoUrl.isNotEmpty || s.afterPhotoUrl.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          FilledButton.tonalIcon(onPressed: () => _openProgress(context, s), icon: Icon(ctrl.isAdminMode ? Icons.tune : Icons.timeline, size: 18), label: Text(ctrl.isAdminMode ? 'Update Progres & Sparepart' : 'Lihat Progres')),
-                          OutlinedButton.icon(onPressed: () => _showNotaDialog(context, s), icon: const Icon(Icons.receipt_long, size: 18), label: const Text('e-Nota')),
-                          if (ctrl.isAdminMode && !s.customerPhone.startsWith('TEMP-'))
-                            OutlinedButton.icon(onPressed: () => sendNotaToWhatsapp(ctrl, s), icon: const Icon(Icons.chat, size: 18, color: Colors.green), label: const Text('Kirim WA')),
-                          if (ctrl.isAdminMode)
-                            OutlinedButton.icon(onPressed: () => _showEditPhoneDialog(context, s), icon: const Icon(Icons.edit, size: 17), label: const Text('Edit No. HP')),
-                          if ((s.status == 'Selesai' || s.status == 'Diambil') && s.remainingWarrantyDays > 0 && !s.warrantyClaimed)
-                            OutlinedButton.icon(onPressed: () => ctrl.claimWarranty(s), icon: const Icon(Icons.verified_user, size: 18), label: const Text('Klaim Garansi')),
-                          if (s.warrantyClaimed) const Chip(label: Text('Garansi Diajukan')),
-                        ],
-                      ),
+                      Row(children: [
+                        if (s.beforePhotoUrl.isNotEmpty) Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(s.beforePhotoUrl, height: 85, fit: BoxFit.cover))),
+                        if (s.beforePhotoUrl.isNotEmpty && s.afterPhotoUrl.isNotEmpty) const SizedBox(width: 8),
+                        if (s.afterPhotoUrl.isNotEmpty) Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(s.afterPhotoUrl, height: 85, fit: BoxFit.cover))),
+                      ]),
                     ],
-                  ),
+                    const SizedBox(height: 6),
+                    Text(s.fullDeviceName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text('Kerusakan: ${s.complaint}'),
+                    Text('Perbaikan: ${s.replacedPart}'),
+                    Text('Harga: ${ctrl.formatRupiah(s.totalCost)}${s.remainingPayment > 0 ? " (Sisa: ${ctrl.formatRupiah(s.remainingPayment)})" : ""}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
+                    if (ctrl.isAdminMode && s.sparepartCost > 0)
+                      Text('Modal Sparepart: ${ctrl.formatRupiah(s.sparepartCost)} (${s.sparepartSource})', style: const TextStyle(fontSize: 12, color: Colors.deepOrange, fontWeight: FontWeight.w600)),
+                    Text(
+                      s.status == 'Selesai' || s.status == 'Diambil' ? 'Garansi: Sisa ${s.remainingWarrantyDays} hari (dari ${s.warrantyDays} hr)' : 'Garansi ${s.warrantyDays} hari (aktif setelah selesai)',
+                      style: TextStyle(color: s.remainingWarrantyDays > 0 ? Colors.green : Colors.red),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 4, children: [
+                      FilledButton.tonalIcon(onPressed: () => _openProgress(context, s), icon: Icon(ctrl.isAdminMode ? Icons.tune : Icons.timeline, size: 18), label: Text(ctrl.isAdminMode ? 'Update Progres & Sparepart' : 'Lihat Progres')),
+                      OutlinedButton.icon(onPressed: () => _showNotaDialog(context, s), icon: const Icon(Icons.receipt_long, size: 18), label: const Text('e-Nota')),
+                      if (ctrl.isAdminMode && !s.customerPhone.startsWith('TEMP-'))
+                        OutlinedButton.icon(onPressed: () => sendNotaToWhatsapp(ctrl, s), icon: const Icon(Icons.chat, size: 18, color: Colors.green), label: const Text('Kirim WA')),
+                      if (ctrl.isAdminMode)
+                        OutlinedButton.icon(onPressed: () => _showEditPhoneDialog(context, s), icon: const Icon(Icons.edit, size: 17), label: const Text('Edit No. HP')),
+                      if ((s.status == 'Selesai' || s.status == 'Diambil') && s.remainingWarrantyDays > 0 && !s.warrantyClaimed)
+                        OutlinedButton.icon(onPressed: () => ctrl.claimWarranty(s), icon: const Icon(Icons.verified_user, size: 18), label: const Text('Klaim Garansi')),
+                      if (s.warrantyClaimed) const Chip(label: Text('Garansi Diajukan')),
+                    ]),
+                  ]),
                 ),
               ),
             )),
@@ -652,35 +544,24 @@ class HomeServiceTab extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('e-Nota 2S Service HP'),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (s.beforePhotoUrl.isNotEmpty) ...[
-                const Text('Foto Before:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(s.beforePhotoUrl, height: 120, width: double.infinity, fit: BoxFit.cover)),
-                const SizedBox(height: 8),
-              ],
-              if (s.afterPhotoUrl.isNotEmpty) ...[
-                const Text('Foto After:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(s.afterPhotoUrl, height: 120, width: double.infinity, fit: BoxFit.cover)),
-                const SizedBox(height: 8),
-              ],
-              Text('No. Nota  : ${s.invoiceNo}'),
-              Text('Tgl/Jam   : ${ctrl.formatDateTime(s.createdAt)}'),
-              Text('Status    : ${s.status}'),
-              Text('Pelanggan : ${s.customerName.isEmpty ? "-" : s.customerName}'),
-              Text('No. WA    : ${s.customerPhone}'),
-              if (!s.claimUsed && s.claimCode.isNotEmpty) Text('Kode Klaim: ${s.claimCode}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E56A0))),
-              Text('Unit HP   : ${s.fullDeviceName}'),
-              Text('Kerusakan : ${s.complaint}'),
-              Text('Perbaikan : ${s.replacedPart}'),
-              Text('Garansi   : ${s.warrantyDays} Hari'),
-              const Divider(),
-              Text('Total     : ${ctrl.formatRupiah(s.totalCost)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              Text('Pembayaran: ${s.paymentStatus} (Bayar: ${ctrl.formatRupiah(s.paidAmount)}, Sisa: ${ctrl.formatRupiah(s.remainingPayment)})', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (s.beforePhotoUrl.isNotEmpty) ...[
+              const Text('Foto Before:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(s.beforePhotoUrl, height: 120, width: double.infinity, fit: BoxFit.cover)),
+              const SizedBox(height: 8),
             ],
-          ),
+            if (s.afterPhotoUrl.isNotEmpty) ...[
+              const Text('Foto After:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(s.afterPhotoUrl, height: 120, width: double.infinity, fit: BoxFit.cover)),
+              const SizedBox(height: 8),
+            ],
+            Text('No. Nota  : ${s.invoiceNo}\nTgl/Jam   : ${ctrl.formatDateTime(s.createdAt)}\nStatus    : ${s.status}\nPelanggan : ${s.customerName.isEmpty ? "-" : s.customerName}\nNo. WA    : ${s.customerPhone}'),
+            if (!s.claimUsed && s.claimCode.isNotEmpty) Text('Kode Klaim: ${s.claimCode}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E56A0))),
+            Text('Unit HP   : ${s.fullDeviceName}\nKerusakan : ${s.complaint}\nPerbaikan : ${s.replacedPart}\nGaransi   : ${s.warrantyDays} Hari'),
+            const Divider(),
+            Text('Total     : ${ctrl.formatRupiah(s.totalCost)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            Text('Pembayaran: ${s.paymentStatus} (Bayar: ${ctrl.formatRupiah(s.paidAmount)}, Sisa: ${ctrl.formatRupiah(s.remainingPayment)})', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ]),
         ),
         actions: [
           if (ctrl.isAdminMode && !s.customerPhone.startsWith('TEMP-'))
@@ -701,11 +582,7 @@ class StoreTab extends StatefulWidget {
 
 class _StoreTabState extends State<StoreTab> {
   void _showAddProductDialog() {
-    final nameC = TextEditingController();
-    final catC = TextEditingController(text: 'Aksesoris');
-    final priceC = TextEditingController(text: '50000');
-    final discC = TextEditingController(text: '10');
-    final stockC = TextEditingController(text: '10');
+    final nameC = TextEditingController(), catC = TextEditingController(text: 'Aksesoris'), priceC = TextEditingController(text: '50000'), discC = TextEditingController(text: '10'), stockC = TextEditingController(text: '10');
     String photoUrl = '';
     bool uploading = false;
 
@@ -715,51 +592,33 @@ class _StoreTabState extends State<StoreTab> {
         builder: (ctx, setDlg) => AlertDialog(
           title: const Text('Tambah Produk Store'),
           content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Produk')),
-                TextField(controller: catC, decoration: const InputDecoration(labelText: 'Kategori')),
-                TextField(controller: priceC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga (Rp)')),
-                TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Diskon (%)')),
-                TextField(controller: stockC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok')),
-                const SizedBox(height: 8),
-                if (photoUrl.isNotEmpty) ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(photoUrl, height: 90, width: double.infinity, fit: BoxFit.cover)),
-                OutlinedButton.icon(
-                  onPressed: uploading
-                      ? null
-                      : () async {
-                          setDlg(() => uploading = true);
-                          final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products');
-                          if (!ctx.mounted) return;
-                          setDlg(() {
-                            uploading = false;
-                            if (res?.url != null) photoUrl = res!.url!;
-                          });
-                        },
-                  icon: uploading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.image),
-                  label: Text(photoUrl.isEmpty ? 'Upload Foto Produk' : 'Ganti Foto'),
-                ),
-              ],
-            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Produk')),
+              TextField(controller: catC, decoration: const InputDecoration(labelText: 'Kategori')),
+              TextField(controller: priceC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga (Rp)')),
+              TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Diskon (%)')),
+              TextField(controller: stockC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok')),
+              const SizedBox(height: 8),
+              if (photoUrl.isNotEmpty) ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(photoUrl, height: 90, width: double.infinity, fit: BoxFit.cover)),
+              OutlinedButton.icon(
+                onPressed: uploading ? null : () async {
+                  setDlg(() => uploading = true);
+                  final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products');
+                  if (ctx.mounted) setDlg(() { uploading = false; if (res?.url != null) photoUrl = res!.url!; });
+                },
+                icon: uploading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.image),
+                label: Text(photoUrl.isEmpty ? 'Upload Foto Produk' : 'Ganti Foto'),
+              ),
+            ]),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
             FilledButton(
-              onPressed: uploading
-                  ? null
-                  : () async {
-                      if (nameC.text.trim().isEmpty) return;
-                      await widget.ctrl.addProduct(
-                        name: nameC.text,
-                        category: catC.text,
-                        price: int.tryParse(priceC.text) ?? 50000,
-                        discountPercent: int.tryParse(discC.text) ?? 0,
-                        stock: int.tryParse(stockC.text) ?? 10,
-                        photoUrl: photoUrl,
-                      );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
+              onPressed: uploading ? null : () async {
+                if (nameC.text.trim().isEmpty) return;
+                await widget.ctrl.addProduct(name: nameC.text, category: catC.text, price: int.tryParse(priceC.text) ?? 50000, discountPercent: int.tryParse(discC.text) ?? 0, stock: int.tryParse(stockC.text) ?? 10, photoUrl: photoUrl);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
               child: const Text('Simpan'),
             ),
           ],
@@ -769,21 +628,16 @@ class _StoreTabState extends State<StoreTab> {
   }
 
   void _showAddVoucherDialog() {
-    final codeC = TextEditingController();
-    final discC = TextEditingController(text: '15000');
-    final minC = TextEditingController(text: '50000');
+    final codeC = TextEditingController(), discC = TextEditingController(text: '15000'), minC = TextEditingController(text: '50000');
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Buat Voucher Diskon'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher (misal: 2SBARU)')),
-            TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)')),
-            TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minimal Belanja (Rp)')),
-          ],
-        ),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher (misal: 2SBARU)')),
+          TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)')),
+          TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minimal Belanja (Rp)')),
+        ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
           FilledButton(
@@ -809,28 +663,19 @@ class _StoreTabState extends State<StoreTab> {
         builder: (ctx, setDlg) => AlertDialog(
           title: Text('Beli ${p.name}'),
           content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Harga: ${widget.ctrl.formatRupiah(p.finalPrice)}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                TextField(controller: voucherC, decoration: const InputDecoration(labelText: 'Kode Voucher (Opsional)', border: OutlineInputBorder())),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value: delivery,
-                  decoration: const InputDecoration(labelText: 'Pengambilan', border: OutlineInputBorder()),
-                  items: ['Ambil di Toko', 'Kirim Kurir'].map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
-                  onChanged: (v) => setDlg(() => delivery = v ?? 'Ambil di Toko'),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('Tukar Poin (${widget.ctrl.currentUser!.points} pts)'),
-                  value: usePts,
-                  onChanged: (v) => setDlg(() => usePts = v ?? true),
-                ),
-              ],
-            ),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Harga: ${widget.ctrl.formatRupiah(p.finalPrice)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              TextField(controller: voucherC, decoration: const InputDecoration(labelText: 'Kode Voucher (Opsional)', border: OutlineInputBorder())),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: delivery,
+                decoration: const InputDecoration(labelText: 'Pengambilan', border: OutlineInputBorder()),
+                items: ['Ambil di Toko', 'Kirim Kurir'].map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
+                onChanged: (v) => setDlg(() => delivery = v ?? 'Ambil di Toko'),
+              ),
+              CheckboxListTile(contentPadding: EdgeInsets.zero, title: Text('Tukar Poin (${widget.ctrl.currentUser!.points} pts)'), value: usePts, onChanged: (v) => setDlg(() => usePts = v ?? true)),
+            ]),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
@@ -857,23 +702,15 @@ class _StoreTabState extends State<StoreTab> {
       padding: const EdgeInsets.all(16),
       children: [
         if (widget.ctrl.isGuest)
-          Card(
-            color: Colors.amber.withValues(alpha: 0.15),
-            child: ListTile(leading: const Icon(Icons.info, color: Colors.orange), title: const Text('Mode Tamu: Lihat katalog promo. Login untuk membeli!'), trailing: TextButton(onPressed: () => openAuthPage(context, widget.ctrl), child: const Text('Login'))),
-          ),
+          Card(color: Colors.amber.withValues(alpha: 0.15), child: ListTile(leading: const Icon(Icons.info, color: Colors.orange), title: const Text('Mode Tamu: Lihat katalog promo. Login untuk membeli!'), trailing: TextButton(onPressed: () => openAuthPage(context, widget.ctrl), child: const Text('Login')))),
         if (widget.ctrl.isAdminMode && widget.ctrl.canUseAdmin)
           Card(
             color: JpColors.navy.withValues(alpha: 0.08),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(child: FilledButton.icon(onPressed: _showAddProductDialog, icon: const Icon(Icons.add), label: const Text('Produk'))),
-                  const SizedBox(width: 8),
-                  Expanded(child: OutlinedButton.icon(onPressed: _showAddVoucherDialog, icon: const Icon(Icons.confirmation_number), label: const Text('Voucher'))),
-                ],
-              ),
-            ),
+            child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+              Expanded(child: FilledButton.icon(onPressed: _showAddProductDialog, icon: const Icon(Icons.add), label: const Text('Produk'))),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton.icon(onPressed: _showAddVoucherDialog, icon: const Icon(Icons.confirmation_number), label: const Text('Voucher'))),
+            ])),
           ),
         if (widget.ctrl.vouchers.isNotEmpty)
           Wrap(spacing: 6, children: widget.ctrl.vouchers.where((v) => v.isActive).map((v) => Chip(label: Text('Promo ${v.code}: -${widget.ctrl.formatRupiah(v.discountAmount)}'))).toList()),
@@ -883,24 +720,17 @@ class _StoreTabState extends State<StoreTab> {
         ...widget.ctrl.products.map((p) => Card(
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
-                leading: p.photoUrl.isNotEmpty
-                    ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(p.photoUrl, width: 52, height: 52, fit: BoxFit.cover))
-                    : const CircleAvatar(child: Icon(Icons.shopping_bag)),
+                leading: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(p.photoUrl, width: 52, height: 52, fit: BoxFit.cover)) : const CircleAvatar(child: Icon(Icons.shopping_bag)),
                 title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text('${p.category} • Diskon ${p.discountPercent}% • Stok: ${p.stock}\n${widget.ctrl.formatRupiah(p.finalPrice)}'),
                 isThreeLine: true,
                 trailing: widget.ctrl.isAdminMode
                     ? IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => widget.ctrl.deleteProduct(p.id))
                     : FilledButton(
-                        onPressed: p.stock <= 0
-                            ? null
-                            : () {
-                                if (widget.ctrl.isGuest) {
-                                  promptLoginDialog(context, widget.ctrl, 'membeli produk Store');
-                                  return;
-                                }
-                                _showCheckoutDialog(p);
-                              },
+                        onPressed: p.stock <= 0 ? null : () {
+                          if (widget.ctrl.isGuest) return promptLoginDialog(context, widget.ctrl, 'membeli produk Store');
+                          _showCheckoutDialog(p);
+                        },
                         child: Text(p.stock <= 0 ? 'Habis' : 'Beli'),
                       ),
               ),
@@ -914,13 +744,7 @@ class _StoreTabState extends State<StoreTab> {
                   title: Text('${o.orderNo} • ${o.productName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                   subtitle: Text('${o.customerName} (${o.deliveryType}) • ${widget.ctrl.formatRupiah(o.finalTotal)}'),
                   trailing: widget.ctrl.isAdminMode
-                      ? DropdownButton<String>(
-                          value: o.status,
-                          items: ['Menunggu', 'Diproses', 'Siap Diambil', 'Selesai'].map((st) => DropdownMenuItem(value: st, child: Text(st))).toList(),
-                          onChanged: (v) {
-                            if (v != null) widget.ctrl.updateStoreOrderStatus(o, v);
-                          },
-                        )
+                      ? DropdownButton<String>(value: o.status, items: ['Menunggu', 'Diproses', 'Siap Diambil', 'Selesai'].map((st) => DropdownMenuItem(value: st, child: Text(st))).toList(), onChanged: (v) { if (v != null) widget.ctrl.updateStoreOrderStatus(o, v); })
                       : Chip(label: Text(o.status)),
                 ),
               )),
@@ -955,53 +779,37 @@ class _GamesMissionTabState extends State<GamesMissionTab> {
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                const Text('Mini Game: Spin & Win 2S', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                AnimatedRotation(
-                  turns: _turns,
-                  duration: const Duration(seconds: 2),
-                  curve: Curves.easeOutCubic,
-                  child: const CircleAvatar(radius: 52, backgroundColor: Colors.amber, child: Icon(Icons.casino, size: 54, color: Colors.deepOrange)),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () async {
-                    if (widget.ctrl.isGuest) {
-                      promptLoginDialog(context, widget.ctrl, 'memutar Mini Game');
-                      return;
-                    }
-                    setState(() => _turns += 3 + Random().nextDouble());
-                    await Future.delayed(const Duration(seconds: 2));
-                    final result = await widget.ctrl.spinWheelReward();
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
-                  },
-                  child: Text(canFreeSpin || widget.ctrl.isGuest ? 'Putar GRATIS Hari Ini!' : 'Putar Lagi (20 Poin)'),
-                ),
-              ],
-            ),
+            child: Column(children: [
+              const Text('Mini Game: Spin & Win 2S', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              AnimatedRotation(turns: _turns, duration: const Duration(seconds: 2), curve: Curves.easeOutCubic, child: const CircleAvatar(radius: 52, backgroundColor: Colors.amber, child: Icon(Icons.casino, size: 54, color: Colors.deepOrange))),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () async {
+                  if (widget.ctrl.isGuest) return promptLoginDialog(context, widget.ctrl, 'memutar Mini Game');
+                  setState(() => _turns += 3 + Random().nextDouble());
+                  await Future.delayed(const Duration(seconds: 2));
+                  final result = await widget.ctrl.spinWheelReward();
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+                },
+                child: Text(canFreeSpin || widget.ctrl.isGuest ? 'Putar GRATIS Hari Ini!' : 'Putar Lagi (20 Poin)'),
+              ),
+            ]),
           ),
         ),
         const SizedBox(height: 16),
         const Text('Misi Harian Berhadiah Poin', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         ...missionDefs.map((m) {
-          final id = m['id'] as String;
-          final pts = m['pts'] as int;
-          final title = m['title'] as String;
-          final claimed = widget.ctrl.isMissionClaimed(id);
-          final completed = widget.ctrl.isMissionCompleted(id);
+          final id = m['id'] as String, pts = m['pts'] as int, title = m['title'] as String;
+          final claimed = widget.ctrl.isMissionClaimed(id), completed = widget.ctrl.isMissionCompleted(id);
           return Card(
             child: ListTile(
               title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
               subtitle: Text('${m['desc']} (+$pts Poin)'),
               trailing: claimed
                   ? const Chip(label: Text('Selesai'))
-                  : FilledButton(
-                      onPressed: widget.ctrl.isGuest ? () => promptLoginDialog(context, widget.ctrl, 'klaim Misi') : (completed ? () => widget.ctrl.claimMission(id, pts, title) : null),
-                      child: Text(completed ? 'Klaim' : 'Belum'),
-                    ),
+                  : FilledButton(onPressed: widget.ctrl.isGuest ? () => promptLoginDialog(context, widget.ctrl, 'klaim Misi') : (completed ? () => widget.ctrl.claimMission(id, pts, title) : null), child: Text(completed ? 'Klaim' : 'Belum')),
             ),
           );
         }),
@@ -1024,30 +832,27 @@ class LeaderboardAffiliateTab extends StatelessWidget {
           color: Colors.indigo.withValues(alpha: 0.1),
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Program Affiliate 2S Member', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                if (u == null) ...[
-                  const Text('Login atau daftar untuk mendapatkan kode referral unik & komisi +100 Poin tiap teman mendaftar!'),
-                  const SizedBox(height: 8),
-                  FilledButton(onPressed: () => openAuthPage(context, ctrl, tab: 1), child: const Text('Daftar Sekarang')),
-                ] else ...[
-                  Text('Kode Referral Anda: ${u.referralCode}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.indigo)),
-                  const Text('Ajak teman daftar pakai kode ini untuk dapat +100 Poin otomatis!'),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: u.referralCode));
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kode referral disalin!')));
-                    },
-                    icon: const Icon(Icons.copy),
-                    label: const Text('Salin Kode Referral'),
-                  ),
-                ],
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Program Affiliate 2S Member', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              if (u == null) ...[
+                const Text('Login atau daftar untuk mendapatkan kode referral unik & komisi +100 Poin tiap teman mendaftar!'),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: () => openAuthPage(context, ctrl, tab: 1), child: const Text('Daftar Sekarang')),
+              ] else ...[
+                Text('Kode Referral Anda: ${u.referralCode}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.indigo)),
+                const Text('Ajak teman daftar pakai kode ini untuk dapat +100 Poin otomatis!'),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: u.referralCode));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kode referral disalin!')));
+                  },
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Salin Kode Referral'),
+                ),
               ],
-            ),
+            ]),
           ),
         ),
         const SizedBox(height: 16),
@@ -1056,12 +861,7 @@ class LeaderboardAffiliateTab extends StatelessWidget {
         ...List.generate(ctrl.leaderboard.length, (i) {
           final item = ctrl.leaderboard[i];
           return Card(
-            child: ListTile(
-              leading: CircleAvatar(child: Text('#${i + 1}')),
-              title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('Tier: ${item['tier']}'),
-              trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber)),
-            ),
+            child: ListTile(leading: CircleAvatar(child: Text('#${i + 1}')), title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Tier: ${item['tier']}'), trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber))),
           );
         }),
       ],
@@ -1077,10 +877,8 @@ class ProfileTab extends StatefulWidget {
 }
 
 class _ProfileTabState extends State<ProfileTab> {
-  final _emailC = TextEditingController();
-  final _passC = TextEditingController();
-  bool _sent = false;
-  bool _uploadingAvatar = false;
+  final _emailC = TextEditingController(), _passC = TextEditingController();
+  bool _sent = false, _uploadingAvatar = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1089,20 +887,17 @@ class _ProfileTabState extends State<ProfileTab> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.account_circle, size: 80, color: Colors.grey),
-              const SizedBox(height: 12),
-              const Text('Anda belum login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
-              const Text('Login atau daftar untuk melihat profil, poin, dan verifikasi email.', textAlign: TextAlign.center),
-              const SizedBox(height: 18),
-              FilledButton.icon(onPressed: () => openAuthPage(context, widget.ctrl, tab: 0), icon: const Icon(Icons.login), label: const Text('Login')),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(onPressed: () => openAuthPage(context, widget.ctrl, tab: 1), icon: const Icon(Icons.person_add), label: const Text('Daftar Akun')),
-            ],
-          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.account_circle, size: 80, color: Colors.grey),
+            const SizedBox(height: 12),
+            const Text('Anda belum login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            const Text('Login atau daftar untuk melihat profil, poin, dan verifikasi email.', textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            FilledButton.icon(onPressed: () => openAuthPage(context, widget.ctrl, tab: 0), icon: const Icon(Icons.login), label: const Text('Login')),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(onPressed: () => openAuthPage(context, widget.ctrl, tab: 1), icon: const Icon(Icons.person_add), label: const Text('Daftar Akun')),
+          ]),
         ),
       );
     }
@@ -1113,44 +908,33 @@ class _ProfileTabState extends State<ProfileTab> {
         Card(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              children: [
-                ListTile(
-                  leading: CircleAvatar(
-                    radius: 26,
-                    backgroundImage: u.photoUrl.isNotEmpty ? NetworkImage(u.photoUrl) : null,
-                    child: u.photoUrl.isEmpty ? const Icon(Icons.person) : null,
-                  ),
-                  title: Text(u.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('WA: ${u.phone} • Tier: ${u.tier}'),
-                  trailing: TextButton.icon(
-                    onPressed: _uploadingAvatar
-                        ? null
-                        : () async {
-                            setState(() => _uploadingAvatar = true);
-                            final res = await CloudinaryService.pickAndUpload(context, folder: '2s_member/profiles');
-                            if (!context.mounted) return;
-                            setState(() => _uploadingAvatar = false);
-                            if (res?.url != null) {
-                              await widget.ctrl.updateProfilePhoto(res!.url!);
-                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Foto profil berhasil diperbarui!')));
-                            } else if (res?.error != null) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res!.error!)));
-                            }
-                          },
-                    icon: _uploadingAvatar ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.camera_alt, size: 18),
-                    label: const Text('Foto'),
-                  ),
+            child: Column(children: [
+              ListTile(
+                leading: CircleAvatar(radius: 26, backgroundImage: u.photoUrl.isNotEmpty ? NetworkImage(u.photoUrl) : null, child: u.photoUrl.isEmpty ? const Icon(Icons.person) : null),
+                title: Text(u.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('WA: ${u.phone} • Tier: ${u.tier}'),
+                trailing: TextButton.icon(
+                  onPressed: _uploadingAvatar ? null : () async {
+                    setState(() => _uploadingAvatar = true);
+                    final res = await CloudinaryService.pickAndUpload(context, folder: '2s_member/profiles');
+                    if (!context.mounted) return;
+                    setState(() => _uploadingAvatar = false);
+                    if (res?.url != null) {
+                      await widget.ctrl.updateProfilePhoto(res!.url!);
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Foto profil berhasil diperbarui!')));
+                    } else if (res?.error != null) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res!.error!)));
+                    }
+                  },
+                  icon: _uploadingAvatar ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.camera_alt, size: 18),
+                  label: const Text('Foto'),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(onPressed: () => showMemberQrDialog(context, u), icon: const Icon(Icons.qr_code_2), label: const Text('Tampilkan QR Member Saya')),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: () => showMemberQrDialog(context, u), icon: const Icon(Icons.qr_code_2), label: const Text('Tampilkan QR Member Saya'))),
+              ),
+            ]),
           ),
         ),
         if (widget.ctrl.isAdminMode && widget.ctrl.canUseAdmin) ...[
@@ -1170,58 +954,43 @@ class _ProfileTabState extends State<ProfileTab> {
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Verifikasi Email Resmi (Bonus +50 Poin)', style: TextStyle(fontWeight: FontWeight.bold)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Verifikasi Email Resmi (Bonus +50 Poin)', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              if (u.isEmailVerified)
+                Row(children: [const Icon(Icons.check_circle, color: Colors.green), const SizedBox(width: 8), Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold))])
+              else ...[
+                TextField(controller: _emailC, decoration: const InputDecoration(labelText: 'Email Anda', border: OutlineInputBorder())),
                 const SizedBox(height: 8),
-                if (u.isEmailVerified)
-                  Row(children: [const Icon(Icons.check_circle, color: Colors.green), const SizedBox(width: 8), Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold))])
-                else ...[
-                  TextField(controller: _emailC, decoration: const InputDecoration(labelText: 'Email Anda', border: OutlineInputBorder())),
-                  const SizedBox(height: 8),
-                  TextField(controller: _passC, obscureText: true, decoration: const InputDecoration(labelText: 'Password Email (min. 6 huruf)', border: OutlineInputBorder())),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      FilledButton(
-                        onPressed: () async {
-                          final msg = await widget.ctrl.sendRealEmailVerification(_emailC.text, _passC.text);
-                          setState(() => _sent = true);
-                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-                        },
-                        child: const Text('Kirim Link Email'),
-                      ),
-                      if (_sent)
-                        OutlinedButton(
-                          onPressed: () async {
-                            final ok = await widget.ctrl.checkEmailVerificationStatus();
-                            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Email berhasil diverifikasi! +50 Poin' : 'Belum diklik. Cek Inbox/Spam email Anda.')));
-                          },
-                          child: const Text('Saya Sudah Klik Link'),
-                        ),
-                    ],
+                TextField(controller: _passC, obscureText: true, decoration: const InputDecoration(labelText: 'Password Email (min. 6 huruf)', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                Wrap(spacing: 8, children: [
+                  FilledButton(
+                    onPressed: () async {
+                      final msg = await widget.ctrl.sendRealEmailVerification(_emailC.text, _passC.text);
+                      setState(() => _sent = true);
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                    },
+                    child: const Text('Kirim Link Email'),
                   ),
-                ],
+                  if (_sent)
+                    OutlinedButton(
+                      onPressed: () async {
+                        final ok = await widget.ctrl.checkEmailVerificationStatus();
+                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Email berhasil diverifikasi! +50 Poin' : 'Belum diklik. Cek Inbox/Spam email Anda.')));
+                      },
+                      child: const Text('Saya Sudah Klik Link'),
+                    ),
+                ]),
               ],
-            ),
+            ]),
           ),
         ),
         const SizedBox(height: 12),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-          onPressed: () => widget.ctrl.logout(),
-          icon: const Icon(Icons.logout),
-          label: const Text('Keluar dari Akun'),
-        ),
+        OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.red), onPressed: () => widget.ctrl.logout(), icon: const Icon(Icons.logout), label: const Text('Keluar dari Akun')),
         const SizedBox(height: 16),
         const Text('Riwayat Reward Poin', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        ...widget.ctrl.pointHistories.map((h) => ListTile(
-              dense: true,
-              title: Text(h.title),
-              trailing: Text('${h.amount >= 0 ? '+' : ''}${h.amount} pts', style: TextStyle(fontWeight: FontWeight.bold, color: h.amount >= 0 ? Colors.green : Colors.red)),
-            )),
+        ...widget.ctrl.pointHistories.map((h) => ListTile(dense: true, title: Text(h.title), trailing: Text('${h.amount >= 0 ? '+' : ''}${h.amount} pts', style: TextStyle(fontWeight: FontWeight.bold, color: h.amount >= 0 ? Colors.green : Colors.red)))),
       ],
     );
   }
