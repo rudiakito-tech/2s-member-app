@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 import 'app_config.dart';
 import 'auth_page.dart';
 import 'cloudinary_service.dart';
@@ -11,6 +13,7 @@ import 'data_store.dart';
 import 'jp_theme_widgets.dart';
 import 'qr_member_widgets.dart';
 import 'service_progress_page.dart';
+import 'splash_admin_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,16 +31,13 @@ class TwoSMemberApp extends StatefulWidget {
 
 class _TwoSMemberAppState extends State<TwoSMemberApp> {
   final AppDataController ctrl = AppDataController();
-  bool _splashMinDone = false;
+  bool _splashDone = false;
   bool _skippedToGuest = false;
 
   @override
   void initState() {
     super.initState();
     ctrl.initSession();
-    Future.delayed(const Duration(milliseconds: 1800), () {
-      if (mounted) setState(() => _splashMinDone = true);
-    });
   }
 
   @override
@@ -45,10 +45,16 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
     return ListenableBuilder(
       listenable: ctrl,
       builder: (context, _) {
-        final ready = ctrl.isInitialized && _splashMinDone;
         Widget screen;
-        if (!ready) {
-          screen = const SplashScreenPage(key: ValueKey('splash'));
+        if (!_splashDone || !ctrl.isInitialized) {
+          screen = SplashScreenPage(
+            key: const ValueKey('splash'),
+            ctrl: ctrl,
+            config: ctrl.splashConfig,
+            onComplete: () {
+              if (mounted && !_splashDone) setState(() => _splashDone = true);
+            },
+          );
         } else if (ctrl.isGuest && !_skippedToGuest) {
           screen = AuthPage(
             key: const ValueKey('auth'),
@@ -74,52 +80,214 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
   }
 }
 
-class SplashScreenPage extends StatelessWidget {
-  const SplashScreenPage({super.key});
+class SplashScreenPage extends StatefulWidget {
+  final AppDataController ctrl;
+  final SplashConfig config;
+  final VoidCallback onComplete;
+
+  const SplashScreenPage({
+    super.key,
+    required this.ctrl,
+    required this.config,
+    required this.onComplete,
+  });
+
+  @override
+  State<SplashScreenPage> createState() => _SplashScreenPageState();
+}
+
+class _SplashScreenPageState extends State<SplashScreenPage> {
+  VideoPlayerController? _vc;
+  bool _videoReady = false;
+  bool _timerDone = false;
+  bool _completed = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.ctrl.addListener(_tryFinish);
+    _initMedia();
+    _restartTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant SplashScreenPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.config.type != widget.config.type || oldWidget.config.mediaUrl != widget.config.mediaUrl) {
+      _initMedia();
+    }
+    if (oldWidget.config.durationSeconds != widget.config.durationSeconds) {
+      _restartTimer();
+    }
+  }
+
+  void _restartTimer() {
+    _timer?.cancel();
+    _timer = Timer(Duration(seconds: widget.config.durationSeconds.clamp(2, 6)), () {
+      _timerDone = true;
+      _tryFinish();
+    });
+  }
+
+  void _tryFinish() {
+    if (_completed) return;
+    if (_timerDone && widget.ctrl.isInitialized) {
+      _completed = true;
+      widget.onComplete();
+    }
+  }
+
+  Future<void> _initMedia() async {
+    await _vc?.dispose();
+    _vc = null;
+    if (mounted) setState(() => _videoReady = false);
+
+    if (widget.config.type == 'video' && widget.config.mediaUrl.isNotEmpty) {
+      try {
+        final c = VideoPlayerController.networkUrl(Uri.parse(widget.config.mediaUrl));
+        _vc = c;
+        await c.initialize();
+        await c.setVolume(0);
+        await c.setLooping(true);
+        await c.play();
+        if (mounted && _vc == c) setState(() => _videoReady = true);
+      } catch (_) {
+        if (mounted) setState(() => _videoReady = false);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.ctrl.removeListener(_tryFinish);
+    _timer?.cancel();
+    _vc?.dispose();
+    super.dispose();
+  }
+
+  Widget _defaultSplashBody() {
+    return JpBackdrop(
+      topFuji: true,
+      bottomFuji: true,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+          child: Column(
+            children: [
+              const SizedBox(height: 18),
+              const TwoSMemberLogo(scale: 1.15),
+              const SizedBox(height: 8),
+              const Text('Member Lebih Untung, Bersama 2S', style: TextStyle(color: JpColors.navy, fontWeight: FontWeight.w700, fontSize: 13.5)),
+              const Spacer(),
+              const JpMascotBadge(bubbleText: 'Nikmati Berbagai Keuntungan Menarik hanya di 2S Member!'),
+              const Spacer(),
+              const SizedBox(height: 60),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final cfg = widget.config;
+    final hasCustomMedia = (cfg.type == 'image' || cfg.type == 'video') && cfg.mediaUrl.isNotEmpty;
+
     return Scaffold(
-      body: JpBackdrop(
-        topFuji: true,
-        bottomFuji: true,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Fallback Default 2S selalu ada di lapisan dasar (anti blank saat offline/loading)
+          _defaultSplashBody(),
+
+          if (cfg.type == 'image' && cfg.mediaUrl.isNotEmpty)
+            Image.network(
+              cfg.mediaUrl,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
+
+          if (cfg.type == 'video' && _vc != null && _videoReady)
+            AnimatedOpacity(
+              opacity: _videoReady ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 250),
+              child: FittedBox(
+                fit: BoxFit.cover,
+                child: SizedBox(
+                  width: _vc!.value.size.width,
+                  height: _vc!.value.size.height,
+                  child: VideoPlayer(_vc!),
+                ),
+              ),
+            ),
+
+          if (hasCustomMedia)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 12,
+              right: 16,
+              child: InkWell(
+                onTap: () {
+                  if (widget.ctrl.isInitialized && !_completed) {
+                    _completed = true;
+                    widget.onComplete();
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(20)),
+                  child: const Text('Lewati >', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ),
+
+          // Progress Bar & Teks Promo Opsional di Bawah
+          Positioned(
+            left: 28,
+            right: 28,
+            bottom: 36,
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(height: 18),
-                const TwoSMemberLogo(scale: 1.15),
-                const SizedBox(height: 8),
-                const Text('Member Lebih Untung, Bersama 2S', style: TextStyle(color: JpColors.navy, fontWeight: FontWeight.w700, fontSize: 13.5)),
-                const Spacer(),
-                const JpMascotBadge(bubbleText: 'Nikmati Berbagai Keuntungan Menarik hanya di 2S Member!'),
-                const Spacer(),
+                if (cfg.title.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(14)),
+                    child: Text(cfg.title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  ),
                 TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0.08, end: 1.0),
-                  duration: const Duration(milliseconds: 1700),
+                  key: ValueKey(cfg.durationSeconds),
+                  tween: Tween(begin: 0.05, end: 1.0),
+                  duration: Duration(seconds: cfg.durationSeconds.clamp(2, 6)),
                   curve: Curves.easeOutCubic,
-                  builder: (_, val, __) => Column(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: LinearProgressIndicator(
-                          value: val,
-                          minHeight: 8,
-                          backgroundColor: Colors.white.withValues(alpha: 0.7),
-                          valueColor: const AlwaysStoppedAnimation<Color>(JpColors.orange),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text('Memuat aplikasi...', style: TextStyle(color: JpColors.navyMuted, fontSize: 12.5, fontStyle: FontStyle.italic)),
-                    ],
+                  builder: (_, val, __) => ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: LinearProgressIndicator(
+                      value: val,
+                      minHeight: 7,
+                      backgroundColor: Colors.white.withValues(alpha: 0.5),
+                      valueColor: const AlwaysStoppedAnimation<Color>(JpColors.orange),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 60),
+                const SizedBox(height: 8),
+                Text(
+                  'Memuat aplikasi...',
+                  style: TextStyle(
+                    color: hasCustomMedia ? Colors.white : JpColors.navyMuted,
+                    fontSize: 12,
+                    fontStyle: FontStyle.italic,
+                    shadows: hasCustomMedia ? const [Shadow(color: Colors.black54, blurRadius: 4)] : null,
+                  ),
+                ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -226,8 +394,14 @@ class _MainShellState extends State<MainShell> {
               child: FilledButton.tonal(onPressed: () => openAuthPage(context, widget.ctrl, tab: 0), child: const Text('Login / Daftar')),
             )
           else if (widget.ctrl.canUseAdmin) ...[
-            if (widget.ctrl.isAdminMode)
+            if (widget.ctrl.isAdminMode) ...[
+              IconButton(
+                tooltip: 'Kelola Splash Screen',
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: widget.ctrl))),
+                icon: const Icon(Icons.wallpaper, color: JpColors.navy),
+              ),
               IconButton(tooltip: 'Scan QR Buat Nota', onPressed: _scanAndOpenNota, icon: const Icon(Icons.qr_code_scanner, color: JpColors.orange)),
+            ],
             Row(
               children: [
                 const Text('Kasir', style: TextStyle(fontSize: 12)),
@@ -261,10 +435,7 @@ class HomeServiceTab extends StatelessWidget {
   const HomeServiceTab({super.key, required this.ctrl});
 
   void _openProgress(BuildContext context, ServiceOrder s) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: ctrl, order: s, isAdmin: ctrl.isAdminMode)),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: ctrl, order: s, isAdmin: ctrl.isAdminMode)));
   }
 
   void _showEditPhoneDialog(BuildContext context, ServiceOrder s) {
@@ -273,11 +444,7 @@ class HomeServiceTab extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Edit No. HP (${s.invoiceNo})'),
-        content: TextField(
-          controller: phoneC,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(labelText: 'Nomor WA Pelanggan yang Benar', hintText: '0812...', border: OutlineInputBorder()),
-        ),
+        content: TextField(controller: phoneC, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Nomor WA Pelanggan yang Benar', hintText: '0812...', border: OutlineInputBorder())),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
           FilledButton(
@@ -285,9 +452,7 @@ class HomeServiceTab extends StatelessWidget {
               final err = await ctrl.updateServiceCustomerPhone(s, phoneC.text);
               if (!ctx.mounted) return;
               Navigator.pop(ctx);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err ?? 'Nomor HP nota berhasil diperbarui!')));
-              }
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err ?? 'Nomor HP nota berhasil diperbarui!')));
             },
             child: const Text('Simpan'),
           ),
@@ -349,13 +514,7 @@ class HomeServiceTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Halo, ${u.name}', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                    Chip(label: Text('${u.tier} Member')),
-                  ],
-                ),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Halo, ${u.name}', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)), Chip(label: Text('${u.tier} Member'))]),
                 const SizedBox(height: 6),
                 Text('${u.points} Poin', style: const TextStyle(color: JpColors.gold, fontSize: 26, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
@@ -386,8 +545,6 @@ class HomeServiceTab extends StatelessWidget {
             ),
           ),
         ),
-
-        // REKAP KAS TOKO & MODAL SPAREPART (KHUSUS MODE KASIR)
         if (ctrl.isAdminMode) ...[
           const SizedBox(height: 12),
           Card(
@@ -409,7 +566,6 @@ class HomeServiceTab extends StatelessWidget {
             ),
           ),
         ],
-
         const SizedBox(height: 16),
         const Text('Transaksi Servis, Progres, Nota & Garansi', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
@@ -443,19 +599,14 @@ class HomeServiceTab extends StatelessWidget {
                       ),
                       Text('${ctrl.formatDateTime(s.createdAt)}${s.customerName.isNotEmpty ? " • ${s.customerName}" : ""}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
                       if (ctrl.isAdminMode)
-                        Text(
-                          'HP: ${s.customerPhone}${(!s.claimUsed && s.claimCode.isNotEmpty) ? " • Klaim: ${s.claimCode}" : ""}',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E56A0)),
-                        ),
+                        Text('HP: ${s.customerPhone}${(!s.claimUsed && s.claimCode.isNotEmpty) ? " • Klaim: ${s.claimCode}" : ""}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E56A0))),
                       if (s.beforePhotoUrl.isNotEmpty || s.afterPhotoUrl.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Row(
                           children: [
-                            if (s.beforePhotoUrl.isNotEmpty)
-                              Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(s.beforePhotoUrl, height: 85, fit: BoxFit.cover))),
+                            if (s.beforePhotoUrl.isNotEmpty) Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(s.beforePhotoUrl, height: 85, fit: BoxFit.cover))),
                             if (s.beforePhotoUrl.isNotEmpty && s.afterPhotoUrl.isNotEmpty) const SizedBox(width: 8),
-                            if (s.afterPhotoUrl.isNotEmpty)
-                              Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(s.afterPhotoUrl, height: 85, fit: BoxFit.cover))),
+                            if (s.afterPhotoUrl.isNotEmpty) Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(s.afterPhotoUrl, height: 85, fit: BoxFit.cover))),
                           ],
                         ),
                       ],
@@ -463,10 +614,7 @@ class HomeServiceTab extends StatelessWidget {
                       Text(s.fullDeviceName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                       Text('Kerusakan: ${s.complaint}'),
                       Text('Perbaikan: ${s.replacedPart}'),
-                      Text(
-                        'Harga: ${ctrl.formatRupiah(s.totalCost)}${s.remainingPayment > 0 ? " (Sisa: ${ctrl.formatRupiah(s.remainingPayment)})" : ""}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue),
-                      ),
+                      Text('Harga: ${ctrl.formatRupiah(s.totalCost)}${s.remainingPayment > 0 ? " (Sisa: ${ctrl.formatRupiah(s.remainingPayment)})" : ""}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
                       if (ctrl.isAdminMode && s.sparepartCost > 0)
                         Text('Modal Sparepart: ${ctrl.formatRupiah(s.sparepartCost)} (${s.sparepartSource})', style: const TextStyle(fontSize: 12, color: Colors.deepOrange, fontWeight: FontWeight.w600)),
                       Text(
@@ -478,11 +626,7 @@ class HomeServiceTab extends StatelessWidget {
                         spacing: 8,
                         runSpacing: 4,
                         children: [
-                          FilledButton.tonalIcon(
-                            onPressed: () => _openProgress(context, s),
-                            icon: Icon(ctrl.isAdminMode ? Icons.tune : Icons.timeline, size: 18),
-                            label: Text(ctrl.isAdminMode ? 'Update Progres & Sparepart' : 'Lihat Progres'),
-                          ),
+                          FilledButton.tonalIcon(onPressed: () => _openProgress(context, s), icon: Icon(ctrl.isAdminMode ? Icons.tune : Icons.timeline, size: 18), label: Text(ctrl.isAdminMode ? 'Update Progres & Sparepart' : 'Lihat Progres')),
                           OutlinedButton.icon(onPressed: () => _showNotaDialog(context, s), icon: const Icon(Icons.receipt_long, size: 18), label: const Text('e-Nota')),
                           if (ctrl.isAdminMode && !s.customerPhone.startsWith('TEMP-'))
                             OutlinedButton.icon(onPressed: () => sendNotaToWhatsapp(ctrl, s), icon: const Icon(Icons.chat, size: 18, color: Colors.green), label: const Text('Kirim WA')),
@@ -1009,6 +1153,19 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
           ),
         ),
+        if (widget.ctrl.isAdminMode && widget.ctrl.canUseAdmin) ...[
+          const SizedBox(height: 10),
+          Card(
+            color: JpColors.navy.withValues(alpha: 0.08),
+            child: ListTile(
+              leading: const Icon(Icons.wallpaper, color: JpColors.orange),
+              title: const Text('Kelola Splash Screen (Admin)', style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('Saat ini: ${widget.ctrl.splashConfig.type.toUpperCase()} (${widget.ctrl.splashConfig.durationSeconds}s)'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: widget.ctrl))),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Card(
           child: Padding(
