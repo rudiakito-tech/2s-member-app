@@ -16,6 +16,7 @@ import 'jp_theme_widgets.dart';
 import 'qr_member_widgets.dart';
 import 'service_progress_page.dart';
 import 'splash_admin_page.dart';
+import 'dashboard_template.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
