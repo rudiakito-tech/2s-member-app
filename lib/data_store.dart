@@ -9,6 +9,34 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_config.dart';
 
+class SplashConfig {
+  final String type; // 'default', 'image', 'video'
+  final String mediaUrl;
+  final String title;
+  final int durationSeconds;
+
+  const SplashConfig({
+    this.type = 'default',
+    this.mediaUrl = '',
+    this.title = '',
+    this.durationSeconds = 3,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'type': type,
+        'mediaUrl': mediaUrl,
+        'title': title,
+        'durationSeconds': durationSeconds,
+      };
+
+  factory SplashConfig.fromMap(Map<String, dynamic> d) => SplashConfig(
+        type: (d['type'] ?? 'default').toString(),
+        mediaUrl: (d['mediaUrl'] ?? '').toString(),
+        title: (d['title'] ?? '').toString(),
+        durationSeconds: ((d['durationSeconds'] ?? 3) as num).toInt().clamp(2, 6),
+      );
+}
+
 class MemberUser {
   String id, name, phone, email, photoUrl, referralCode, claimedMissionDate;
   bool isEmailVerified, isWaVerified, emailMissionClaimed;
@@ -181,6 +209,7 @@ class AppDataController extends ChangeNotifier {
   static const List<String> serviceStages = ['Diterima', 'Dicek', 'Diperbaiki', 'Selesai', 'Diambil'];
 
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+  SplashConfig splashConfig = const SplashConfig();
   MemberUser? currentUser;
   bool isInitialized = false;
   bool isAdminMode = false;
@@ -194,6 +223,7 @@ class AppDataController extends ChangeNotifier {
   String? verifiedResetPhone;
 
   StreamSubscription<DocumentSnapshot>? _otpSub;
+  StreamSubscription<DocumentSnapshot>? _splashSub;
   StreamSubscription<QuerySnapshot>? _srvSub;
   StreamSubscription<QuerySnapshot>? _prodSub;
   StreamSubscription<QuerySnapshot>? _vouchSub;
@@ -287,9 +317,15 @@ class AppDataController extends ChangeNotifier {
 
   Future<void> initSession() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedSplash = prefs.getString('2s_splash_config');
+      if (cachedSplash != null && cachedSplash.isNotEmpty) {
+        splashConfig = SplashConfig.fromMap(jsonDecode(cachedSplash) as Map<String, dynamic>);
+        notifyListeners();
+      }
+      _listenSplashConfig();
       _listenStoreCatalog();
       await _loadLeaderboard();
-      final prefs = await SharedPreferences.getInstance();
       final savedPhone = prefs.getString('2s_logged_phone');
       if (savedPhone != null && savedPhone.isNotEmpty) {
         final doc = await _db.collection('users').doc(savedPhone).get();
@@ -299,6 +335,30 @@ class AppDataController extends ChangeNotifier {
       }
     } catch (_) {}
     isInitialized = true;
+    notifyListeners();
+  }
+
+  void _listenSplashConfig() {
+    _splashSub?.cancel();
+    _splashSub = _db.collection('app_settings').doc('splash').snapshots().listen((snap) async {
+      final d = snap.data();
+      if (d != null) {
+        splashConfig = SplashConfig.fromMap(d);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('2s_splash_config', jsonEncode(splashConfig.toMap()));
+        notifyListeners();
+      }
+    });
+  }
+
+  Future<void> updateSplashConfig(SplashConfig cfg) async {
+    splashConfig = cfg;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('2s_splash_config', jsonEncode(cfg.toMap()));
+    await _db.collection('app_settings').doc('splash').set({
+      ...cfg.toMap(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
     notifyListeners();
   }
 
@@ -1243,6 +1303,7 @@ class AppDataController extends ChangeNotifier {
   @override
   void dispose() {
     _otpSub?.cancel();
+    _splashSub?.cancel();
     _srvSub?.cancel();
     _prodSub?.cancel();
     _vouchSub?.cancel();
