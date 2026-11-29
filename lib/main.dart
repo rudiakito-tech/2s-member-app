@@ -329,6 +329,19 @@ class _MainShellState extends State<MainShell> {
         backgroundColor: JpColors.creamLight,
         title: const Text('2S Member', style: TextStyle(fontWeight: FontWeight.w800, color: JpColors.navy)),
         actions: [
+          IconButton(
+  tooltip: 'Preview Template Dashboard',
+  icon: const Icon(Icons.dashboard_customize, color: JpColors.navy),
+  onPressed: () => Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => DashboardTemplatePage(
+        userName: widget.ctrl.currentUser?.name ?? 'Tamu 2S',
+        userPhotoUrl: widget.ctrl.currentUser?.photoUrl ?? '',
+      ),
+    ),
+  ),
+),
           if (widget.ctrl.isGuest)
             Padding(padding: const EdgeInsets.only(right: 8), child: FilledButton.tonal(onPressed: () => openAuthPage(context, widget.ctrl, tab: 0), child: const Text('Login / Daftar')))
           else if (widget.ctrl.canUseAdmin) ...[
