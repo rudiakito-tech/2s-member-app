@@ -1,0 +1,148 @@
+class SplashConfig {
+  final String type, mediaUrl, title;
+  final int durationSeconds;
+  const SplashConfig({this.type = 'default', this.mediaUrl = '', this.title = '', this.durationSeconds = 3});
+  Map<String, dynamic> toMap() => {'type': type, 'mediaUrl': mediaUrl, 'title': title, 'durationSeconds': durationSeconds};
+  factory SplashConfig.fromMap(Map<String, dynamic> d) => SplashConfig(
+        type: (d['type'] ?? 'default').toString(),
+        mediaUrl: (d['mediaUrl'] ?? '').toString(),
+        title: (d['title'] ?? '').toString(),
+        durationSeconds: ((d['durationSeconds'] ?? 3) as num).toInt().clamp(2, 6),
+      );
+}
+
+class PromoBannerItem {
+  final String id, title, subtitle, description, tag, imageUrl, terms, validUntil, actionType, actionLabel, actionTarget;
+  final bool isActive;
+  final DateTime createdAt;
+
+  PromoBannerItem({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    this.description = '',
+    this.tag = 'PROMO',
+    this.imageUrl = '',
+    this.terms = '',
+    this.validUntil = '',
+    this.actionType = 'none',
+    this.actionLabel = '',
+    this.actionTarget = '',
+    this.isActive = true,
+    required this.createdAt,
+  });
+}
+
+class MemberUser {
+  String id, name, phone, email, photoUrl, referralCode, claimedMissionDate;
+  bool isEmailVerified, isWaVerified, emailMissionClaimed;
+  int points, checkInStreak;
+  DateTime? lastCheckInDate, lastSpinDate;
+  List<String> claimedDailyMissions;
+
+  MemberUser({
+    required this.id,
+    required this.name,
+    required this.phone,
+    this.email = '',
+    this.photoUrl = '',
+    this.isEmailVerified = false,
+    this.isWaVerified = true,
+    this.emailMissionClaimed = false,
+    this.points = 150,
+    required this.referralCode,
+    this.checkInStreak = 0,
+    this.lastCheckInDate,
+    this.lastSpinDate,
+    this.claimedMissionDate = '',
+    this.claimedDailyMissions = const [],
+  });
+
+  String get tier => points >= 2000 ? 'Platinum' : (points >= 1000 ? 'Gold' : (points >= 400 ? 'Silver' : 'Bronze'));
+}
+
+class ServiceOrder {
+  final String id, invoiceNo, customerPhone, customerName, brand, deviceType, deviceName, complaint, replacedPart;
+  final String beforePhotoUrl, afterPhotoUrl, claimCode, paymentStatus, sparepartSource, sparepartNote, techNote;
+  String status;
+  final int totalCost, paidAmount, sparepartCost, warrantyDays;
+  final DateTime createdAt;
+  bool warrantyClaimed, claimUsed, pointsAwarded;
+
+  ServiceOrder({
+    required this.id,
+    required this.invoiceNo,
+    required this.customerPhone,
+    this.customerName = '',
+    this.brand = '',
+    this.deviceType = '',
+    required this.deviceName,
+    required this.complaint,
+    required this.replacedPart,
+    this.beforePhotoUrl = '',
+    this.afterPhotoUrl = '',
+    this.claimCode = '',
+    this.claimUsed = false,
+    this.paymentStatus = 'Belum Bayar',
+    this.paidAmount = 0,
+    this.sparepartCost = 0,
+    this.sparepartSource = 'Kas Toko',
+    this.sparepartNote = '',
+    this.techNote = '',
+    required this.status,
+    required this.totalCost,
+    required this.createdAt,
+    this.warrantyDays = 30,
+    this.warrantyClaimed = false,
+    this.pointsAwarded = false,
+  });
+
+  String get fullDeviceName => '$brand $deviceType'.trim().isNotEmpty ? '$brand $deviceType'.trim() : deviceName;
+  int get remainingPayment => paymentStatus == 'Lunas' ? 0 : ((totalCost - paidAmount) < 0 ? 0 : (totalCost - paidAmount));
+  DateTime get warrantyExpiredAt => createdAt.add(Duration(days: warrantyDays));
+  int get remainingWarrantyDays {
+    final diff = warrantyExpiredAt.difference(DateTime.now()).inDays;
+    return diff < 0 ? 0 : diff;
+  }
+}
+
+class StoreProduct {
+  final String id, name, category, photoUrl;
+  final int price, discountPercent, stock;
+  StoreProduct({required this.id, required this.name, required this.category, required this.price, this.discountPercent = 0, this.stock = 10, this.photoUrl = ''});
+  int get finalPrice => (price * (100 - discountPercent) / 100).round();
+}
+
+class VoucherItem {
+  final String id, code;
+  final int discountAmount, minSpend;
+  final bool isActive;
+  VoucherItem({required this.id, required this.code, required this.discountAmount, required this.minSpend, this.isActive = true});
+}
+
+class StoreOrder {
+  final String id, orderNo, customerPhone, customerName, productName, voucherCode, deliveryType;
+  String status;
+  final int finalTotal, pointsUsed;
+  final DateTime createdAt;
+  StoreOrder({required this.id, required this.orderNo, required this.customerPhone, required this.customerName, required this.productName, required this.finalTotal, this.pointsUsed = 0, this.voucherCode = '', required this.deliveryType, required this.status, required this.createdAt});
+}
+
+class PointHistory {
+  final String title;
+  final int amount;
+  final DateTime date;
+  PointHistory(this.title, this.amount, this.date);
+}
+
+class OtpStartResult {
+  final String? code, expectedPhone, error;
+  OtpStartResult({this.code, this.expectedPhone, this.error});
+}
+
+class GoogleAuthResult {
+  final bool loggedIn, needsWaRegistration;
+  final String? email, name, error;
+  GoogleAuthResult({this.loggedIn = false, this.needsWaRegistration = false, this.email, this.name, this.error});
+}
+// AKHIR FILE models.dart
