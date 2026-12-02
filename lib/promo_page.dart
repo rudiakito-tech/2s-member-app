@@ -4,11 +4,24 @@ import 'app_config.dart';
 import 'cloudinary_service.dart';
 import 'data_store.dart';
 
+const Map<String, String> kInternalPromoRoutes = {
+  'store': 'Halaman Store / Produk',
+  'voucher': 'Halaman Voucher Promo',
+  'checkin_misi': 'Halaman Check-in & Misi',
+  'mini_game': 'Halaman Mini Game (Spin)',
+  'affiliasi': 'Halaman Program Affiliasi',
+  'peringkat': 'Peringkat Member (Top 10)',
+  'point_saya': 'Point Saya & Riwayat',
+  'service': 'Daftar Servis & Nota Saya',
+  'lokasi': 'Lokasi Cabang 2S',
+};
+
 class HomePromoCarousel extends StatefulWidget {
   final AppDataController ctrl;
   final Color primaryColor;
   final Color textDark;
   final Color textMuted;
+  final void Function(String internalId)? onNavigateInternal;
 
   const HomePromoCarousel({
     super.key,
@@ -16,6 +29,7 @@ class HomePromoCarousel extends StatefulWidget {
     this.primaryColor = const Color(0xFF3D9680),
     this.textDark = const Color(0xFF1A2138),
     this.textMuted = const Color(0xFF8C96A8),
+    this.onNavigateInternal,
   });
 
   @override
@@ -30,6 +44,19 @@ class _HomePromoCarouselState extends State<HomePromoCarousel> {
   void dispose() {
     _pageCtrl.dispose();
     super.dispose();
+  }
+
+  void _openList() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PromoListPage(
+          ctrl: widget.ctrl,
+          primaryColor: widget.primaryColor,
+          onNavigateInternal: widget.onNavigateInternal,
+        ),
+      ),
+    );
   }
 
   @override
@@ -50,12 +77,12 @@ class _HomePromoCarouselState extends State<HomePromoCarousel> {
               children: [
                 if (isAdmin)
                   TextButton.icon(
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoListPage(ctrl: widget.ctrl, primaryColor: widget.primaryColor))),
+                    onPressed: _openList,
                     icon: Icon(Icons.edit_note, size: 18, color: widget.primaryColor),
                     label: Text('Kelola', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: widget.primaryColor)),
                   ),
                 GestureDetector(
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoListPage(ctrl: widget.ctrl, primaryColor: widget.primaryColor))),
+                  onTap: _openList,
                   child: Text('Semua >', style: TextStyle(fontSize: 12.5, color: widget.textMuted, fontWeight: FontWeight.w600)),
                 ),
               ],
@@ -86,7 +113,17 @@ class _HomePromoCarouselState extends State<HomePromoCarousel> {
                 return Padding(
                   padding: const EdgeInsets.only(right: 10),
                   child: GestureDetector(
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoDetailPage(ctrl: widget.ctrl, promo: p, primaryColor: widget.primaryColor))),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PromoDetailPage(
+                          ctrl: widget.ctrl,
+                          promo: p,
+                          primaryColor: widget.primaryColor,
+                          onNavigateInternal: widget.onNavigateInternal,
+                        ),
+                      ),
+                    ),
                     child: Container(
                       decoration: BoxDecoration(
                         color: widget.primaryColor,
@@ -176,8 +213,14 @@ class _HomePromoCarouselState extends State<HomePromoCarousel> {
 class PromoListPage extends StatelessWidget {
   final AppDataController ctrl;
   final Color primaryColor;
+  final void Function(String internalId)? onNavigateInternal;
 
-  const PromoListPage({super.key, required this.ctrl, this.primaryColor = const Color(0xFF3D9680)});
+  const PromoListPage({
+    super.key,
+    required this.ctrl,
+    this.primaryColor = const Color(0xFF3D9680),
+    this.onNavigateInternal,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -189,10 +232,7 @@ class PromoListPage extends StatelessWidget {
 
         return Scaffold(
           backgroundColor: const Color(0xFFF7F9FC),
-          appBar: AppBar(
-            backgroundColor: Colors.white,
-            title: const Text('Promo & Event 2S', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-          ),
+          appBar: AppBar(backgroundColor: Colors.white, title: const Text('Promo & Event 2S', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
           floatingActionButton: isAdmin
               ? FloatingActionButton.extended(
                   backgroundColor: primaryColor,
@@ -214,7 +254,12 @@ class PromoListPage extends StatelessWidget {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoDetailPage(ctrl: ctrl, promo: p, primaryColor: primaryColor))),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PromoDetailPage(ctrl: ctrl, promo: p, primaryColor: primaryColor, onNavigateInternal: onNavigateInternal),
+                          ),
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -240,11 +285,7 @@ class PromoListPage extends StatelessWidget {
                                     const Divider(height: 18),
                                     Row(
                                       children: [
-                                        Switch(
-                                          activeColor: primaryColor,
-                                          value: p.isActive,
-                                          onChanged: (_) => ctrl.togglePromoActive(p),
-                                        ),
+                                        Switch(activeColor: primaryColor, value: p.isActive, onChanged: (_) => ctrl.togglePromoActive(p)),
                                         Text(p.isActive ? 'Aktif' : 'Nonaktif', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                                         const Spacer(),
                                         IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => showPromoEditorDialog(context, ctrl, existing: p)),
@@ -268,102 +309,144 @@ class PromoListPage extends StatelessWidget {
 }
 
 // ============================================================================
-// HALAMAN DETAIL PROMO
+// HALAMAN DETAIL PROMO (TOMBOL TUJUAN DINAMIS + TOMBOL BANTUAN & ADUAN WA)
 // ============================================================================
 class PromoDetailPage extends StatelessWidget {
   final AppDataController ctrl;
   final PromoBannerItem promo;
   final Color primaryColor;
+  final void Function(String internalId)? onNavigateInternal;
 
-  const PromoDetailPage({super.key, required this.ctrl, required this.promo, this.primaryColor = const Color(0xFF3D9680)});
+  const PromoDetailPage({
+    super.key,
+    required this.ctrl,
+    required this.promo,
+    this.primaryColor = const Color(0xFF3D9680),
+    this.onNavigateInternal,
+  });
 
-  Future<void> _askPromoWa() async {
-    final text = 'Halo Admin 2S Service HP, saya tertarik dengan promo:\n*${promo.title}*\nApakah promo ini masih berlaku?';
+  Future<void> _handlePromoAction(BuildContext context, PromoBannerItem p) async {
+    if (p.actionType == 'internal' && p.actionTarget.isNotEmpty) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      onNavigateInternal?.call(p.actionTarget);
+      return;
+    }
+    if (p.actionType == 'external' && p.actionTarget.trim().isNotEmpty) {
+      var raw = p.actionTarget.trim();
+      if (!raw.startsWith('http://') && !raw.startsWith('https://')) raw = 'https://$raw';
+      await launchUrl(Uri.parse(raw), mode: LaunchMode.externalApplication);
+    }
+  }
+
+  Future<void> _openHelpAndComplaintsWa(PromoBannerItem p) async {
+    final text = 'Halo Admin Bantuan & Aduan 2S Service HP, saya ingin bertanya atau menyampaikan kendala terkait aplikasi / promo: *${p.title}*';
     await launchUrl(Uri.parse('https://wa.me/${AppConfig.businessWaNumber}?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isAdmin = ctrl.isAdminMode && ctrl.canUseAdmin;
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        title: const Text('Detail Promo', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-        actions: [
-          if (isAdmin)
-            IconButton(
-              tooltip: 'Edit Promo',
-              icon: const Icon(Icons.edit),
-              onPressed: () => showPromoEditorDialog(context, ctrl, existing: promo),
-            ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          Container(
-            height: 185,
-            decoration: BoxDecoration(color: primaryColor, borderRadius: BorderRadius.circular(20)),
-            clipBehavior: Clip.antiAlias,
-            child: promo.imageUrl.isNotEmpty
-                ? Image.network(promo.imageUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.local_offer, color: Colors.white, size: 54)))
-                : Center(child: Icon(Icons.local_offer_rounded, color: Colors.white.withValues(alpha: 0.9), size: 64)),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: Colors.amber, borderRadius: BorderRadius.circular(10)),
-                child: Text(promo.tag, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
-              ),
-              const SizedBox(width: 10),
-              if (promo.validUntil.isNotEmpty)
-                Text('Berlaku s/d ${promo.validUntil}', style: TextStyle(fontSize: 12.5, color: primaryColor, fontWeight: FontWeight.w700)),
+    return ListenableBuilder(
+      listenable: ctrl,
+      builder: (context, _) {
+        final currentPromo = ctrl.promos.where((e) => e.id == promo.id).firstOrNull ?? promo;
+        final isAdmin = ctrl.isAdminMode && ctrl.canUseAdmin;
+        final hasAction = currentPromo.actionType != 'none' && currentPromo.actionTarget.trim().isNotEmpty;
+        final actionLabel = currentPromo.actionLabel.trim().isNotEmpty
+            ? currentPromo.actionLabel.trim()
+            : (currentPromo.actionType == 'external' ? 'Kunjungi Link Promo' : 'Buka Halaman Tujuan');
+
+        return Scaffold(
+          backgroundColor: const Color(0xFFF7F9FC),
+          appBar: AppBar(
+            backgroundColor: Colors.white,
+            title: const Text('Detail Promo', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            actions: [
+              if (isAdmin)
+                IconButton(
+                  tooltip: 'Edit Promo',
+                  icon: const Icon(Icons.edit),
+                  onPressed: () => showPromoEditorDialog(context, ctrl, existing: currentPromo),
+                ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(promo.title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF1A2138))),
-          const SizedBox(height: 4),
-          Text(promo.subtitle, style: const TextStyle(fontSize: 14, color: Colors.black54, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFEDF1F7))),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Deskripsi Promo', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                const SizedBox(height: 6),
-                Text(promo.description.isEmpty ? promo.subtitle : promo.description, style: const TextStyle(fontSize: 13.5, height: 1.5, color: Colors.black87)),
-                if (promo.terms.isNotEmpty) ...[
-                  const Divider(height: 22),
-                  const Text('Syarat & Ketentuan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                  const SizedBox(height: 6),
-                  Text(promo.terms, style: const TextStyle(fontSize: 13, height: 1.5, color: Colors.black54)),
+          body: ListView(
+            padding: const EdgeInsets.all(18),
+            children: [
+              Container(
+                height: 185,
+                decoration: BoxDecoration(color: primaryColor, borderRadius: BorderRadius.circular(20)),
+                clipBehavior: Clip.antiAlias,
+                child: currentPromo.imageUrl.isNotEmpty
+                    ? Image.network(currentPromo.imageUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.local_offer, color: Colors.white, size: 54)))
+                    : Center(child: Icon(Icons.local_offer_rounded, color: Colors.white.withValues(alpha: 0.9), size: 64)),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(color: Colors.amber, borderRadius: BorderRadius.circular(10)),
+                    child: Text(currentPromo.tag, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
+                  ),
+                  const SizedBox(width: 10),
+                  if (currentPromo.validUntil.isNotEmpty)
+                    Text('Berlaku s/d ${currentPromo.validUntil}', style: TextStyle(fontSize: 12.5, color: primaryColor, fontWeight: FontWeight.w700)),
                 ],
-              ],
-            ),
+              ),
+              const SizedBox(height: 10),
+              Text(currentPromo.title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF1A2138))),
+              const SizedBox(height: 4),
+              Text(currentPromo.subtitle, style: const TextStyle(fontSize: 14, color: Colors.black54, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFEDF1F7))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Deskripsi Promo', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    const SizedBox(height: 6),
+                    Text(currentPromo.description.isEmpty ? currentPromo.subtitle : currentPromo.description, style: const TextStyle(fontSize: 13.5, height: 1.5, color: Colors.black87)),
+                    if (currentPromo.terms.isNotEmpty) ...[
+                      const Divider(height: 22),
+                      const Text('Syarat & Ketentuan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      const SizedBox(height: 6),
+                      Text(currentPromo.terms, style: const TextStyle(fontSize: 13, height: 1.5, color: Colors.black54)),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              if (hasAction)
+                SizedBox(
+                  height: 50,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: primaryColor, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    onPressed: () => _handlePromoAction(context, currentPromo),
+                    icon: Icon(currentPromo.actionType == 'external' ? Icons.open_in_new : Icons.arrow_forward_rounded),
+                    label: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 46,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  onPressed: () => _openHelpAndComplaintsWa(currentPromo),
+                  icon: const Icon(Icons.support_agent, color: Colors.green),
+                  label: const Text('Bantuan & Aduan (WhatsApp)', style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 20),
-          SizedBox(
-            height: 50,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: primaryColor, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-              onPressed: _askPromoWa,
-              icon: const Icon(Icons.chat),
-              label: const Text('Tanya / Klaim Promo via WhatsApp', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 // ============================================================================
-// DIALOG ADMIN: TAMBAH / EDIT PROMO KE FIRESTORE
+// DIALOG ADMIN: TAMBAH / EDIT PROMO + PILIH LINK TUJUAN INTERNAL / EKSTERNAL
 // ============================================================================
 void showPromoEditorDialog(BuildContext context, AppDataController ctrl, {PromoBannerItem? existing}) {
   final titleC = TextEditingController(text: existing?.title ?? '');
@@ -371,8 +454,15 @@ void showPromoEditorDialog(BuildContext context, AppDataController ctrl, {PromoB
   final descC = TextEditingController(text: existing?.description ?? '');
   final termsC = TextEditingController(text: existing?.terms ?? '');
   final validC = TextEditingController(text: existing?.validUntil ?? '31 Des 2026');
+  final labelC = TextEditingController(text: existing?.actionLabel ?? '');
+  final extUrlC = TextEditingController(text: existing?.actionType == 'external' ? (existing?.actionTarget ?? '') : '');
+
   String tag = existing?.tag ?? 'PROMO';
   String imageUrl = existing?.imageUrl ?? '';
+  String actionType = existing?.actionType ?? 'none';
+  String internalTarget = (existing?.actionType == 'internal' && kInternalPromoRoutes.containsKey(existing?.actionTarget))
+      ? existing!.actionTarget
+      : 'store';
   bool isActive = existing?.isActive ?? true;
   bool uploading = false;
 
@@ -384,10 +474,11 @@ void showPromoEditorDialog(BuildContext context, AppDataController ctrl, {PromoB
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               TextField(controller: titleC, decoration: const InputDecoration(labelText: 'Judul Promo', border: OutlineInputBorder())),
               const SizedBox(height: 8),
-              TextField(controller: subC, decoration: const InputDecoration(labelText: 'Subjudul Singkat (tampil di banner)', border: OutlineInputBorder())),
+              TextField(controller: subC, decoration: const InputDecoration(labelText: 'Subjudul Singkat', border: OutlineInputBorder())),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 value: {'PROMO', 'EVENT', 'DISKON', 'INFO'}.contains(tag) ? tag : 'PROMO',
@@ -396,12 +487,61 @@ void showPromoEditorDialog(BuildContext context, AppDataController ctrl, {PromoB
                 onChanged: (v) => setDlg(() => tag = v ?? 'PROMO'),
               ),
               const SizedBox(height: 8),
-              TextField(controller: validC, decoration: const InputDecoration(labelText: 'Berlaku s/d (misal: 31 Des 2026)', border: OutlineInputBorder())),
+              TextField(controller: validC, decoration: const InputDecoration(labelText: 'Berlaku s/d', border: OutlineInputBorder())),
               const SizedBox(height: 8),
-              TextField(controller: descC, maxLines: 3, decoration: const InputDecoration(labelText: 'Deskripsi Lengkap Promo', border: OutlineInputBorder())),
+              TextField(controller: descC, maxLines: 3, decoration: const InputDecoration(labelText: 'Deskripsi Lengkap', border: OutlineInputBorder())),
               const SizedBox(height: 8),
               TextField(controller: termsC, maxLines: 2, decoration: const InputDecoration(labelText: 'Syarat & Ketentuan (opsional)', border: OutlineInputBorder())),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
+
+              // PENGATURAN TOMBOL KLIK & LINK TUJUAN
+              const Text('Tujuan Klik Tombol di Detail Promo:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                value: {'none', 'internal', 'external'}.contains(actionType) ? actionType : 'none',
+                decoration: const InputDecoration(labelText: 'Tipe Tujuan Link', border: OutlineInputBorder()),
+                items: const [
+                  DropdownMenuItem(value: 'none', child: Text('Tanpa Tombol Aksi')),
+                  DropdownMenuItem(value: 'internal', child: Text('Halaman Internal Aplikasi')),
+                  DropdownMenuItem(value: 'external', child: Text('Link Eksternal (IG / TikTok / Web)')),
+                ],
+                onChanged: (v) => setDlg(() => actionType = v ?? 'none'),
+              ),
+              if (actionType != 'none') ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: labelC,
+                  decoration: InputDecoration(
+                    labelText: 'Teks Tombol',
+                    hintText: actionType == 'internal' ? 'Contoh: Buka Store Sekarang' : 'Contoh: Follow Instagram Toko',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
+              if (actionType == 'internal') ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: internalTarget,
+                  decoration: const InputDecoration(labelText: 'Pilih Halaman Internal', border: OutlineInputBorder()),
+                  items: kInternalPromoRoutes.entries
+                      .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (v) => setDlg(() => internalTarget = v ?? 'store'),
+                ),
+              ] else if (actionType == 'external') ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: extUrlC,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'URL Link Eksternal',
+                    hintText: 'https://instagram.com/2sservice',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 10),
               if (imageUrl.isNotEmpty)
                 ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(imageUrl, height: 90, width: double.infinity, fit: BoxFit.cover)),
               const SizedBox(height: 6),
@@ -432,6 +572,9 @@ void showPromoEditorDialog(BuildContext context, AppDataController ctrl, {PromoB
                 ? null
                 : () async {
                     if (titleC.text.trim().isEmpty) return;
+                    final finalTarget = actionType == 'internal'
+                        ? internalTarget
+                        : (actionType == 'external' ? extUrlC.text.trim() : '');
                     await ctrl.addOrUpdatePromo(
                       id: existing?.id,
                       title: titleC.text.trim(),
@@ -441,6 +584,9 @@ void showPromoEditorDialog(BuildContext context, AppDataController ctrl, {PromoB
                       imageUrl: imageUrl,
                       terms: termsC.text.trim(),
                       validUntil: validC.text.trim(),
+                      actionType: actionType,
+                      actionLabel: labelC.text.trim(),
+                      actionTarget: finalTarget,
                       isActive: isActive,
                     );
                     if (ctx.mounted) Navigator.pop(ctx);
