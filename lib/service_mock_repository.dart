@@ -1,6 +1,10 @@
 import 'models.dart';
 
 class ServiceMockRepository {
+  static const _sampleBefore1 = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=700';
+  static const _sampleAfter1 = 'https://images.unsplash.com/photo-1598327105666-5b89351aff97?w=700';
+  static const _sampleBefore2 = 'https://images.unsplash.com/photo-1580910051074-3eb694886505?w=700';
+
   static List<ServiceOrder> getSampleOrders({String? memberName, String? memberPhone}) {
     final name = (memberName != null && memberName.isNotEmpty) ? memberName : 'Member 2S';
     final phone = (memberPhone != null && memberPhone.isNotEmpty) ? memberPhone : '081234567890';
@@ -18,6 +22,8 @@ class ServiceMockRepository {
         complaint: 'LCD Pecah & tidak tampil gambar',
         techNote: 'Layar retak bagian dalam, mesin normal.',
         replacedPart: 'Ganti LCD Original',
+        beforePhotoUrl: _sampleBefore1,
+        afterPhotoUrl: _sampleAfter1,
         status: 'Selesai',
         totalCost: 300000,
         laborCost: 80000,
@@ -57,6 +63,8 @@ class ServiceMockRepository {
         complaint: 'Layar mati total & IC charger panas',
         techNote: 'IC power dan jalur LCD perlu perbaikan.',
         replacedPart: 'Ganti LCD dan perbaikan mesin',
+        beforePhotoUrl: _sampleBefore2,
+        afterPhotoUrl: '',
         status: 'Diperbaiki',
         totalCost: 400000,
         laborCost: 150000,
@@ -91,6 +99,7 @@ class ServiceMockRepository {
         complaint: 'Baterai kembung cepat habis',
         techNote: 'Pelanggan membatalkan servis karena ingin ganti unit baru.',
         replacedPart: 'Ganti baterai (Dibatalkan)',
+        beforePhotoUrl: _sampleBefore1,
         status: 'Dibatalkan',
         totalCost: 0,
         isCostConfirmed: false,
@@ -112,6 +121,8 @@ class ServiceMockRepository {
         deviceName: 'Redmi 13 4G',
         complaint: 'Touchscreen ghost touch setelah jatuh',
         replacedPart: 'Ganti LCD',
+        beforePhotoUrl: _sampleBefore2,
+        afterPhotoUrl: _sampleAfter1,
         status: 'Selesai',
         totalCost: 0,
         isCostConfirmed: false,
@@ -121,9 +132,7 @@ class ServiceMockRepository {
         createdAt: now.subtract(const Duration(days: 9)),
         completedAt: now.subtract(const Duration(days: 8)),
         warrantyDays: 7,
-        warrantyItems: const [
-          WarrantyPartItem(componentName: 'LCD Redmi 13 4G', durationDays: 7),
-        ],
+        warrantyItems: const [WarrantyPartItem(componentName: 'LCD Redmi 13 4G', durationDays: 7)],
         statusHistory: [
           ServiceStatusStep(title: 'Service Diterima', timestamp: now.subtract(const Duration(days: 9)), isDone: true),
           ServiceStatusStep(title: 'Selesai', timestamp: now.subtract(const Duration(days: 8)), isDone: true, isActive: true),
@@ -140,6 +149,7 @@ class ServiceMockRepository {
         complaint: 'HP restart berulang (bootloop)',
         techNote: 'Sedang dicek bagian mesin & memori UFS.',
         replacedPart: 'Perbaikan mesin',
+        beforePhotoUrl: _sampleBefore1,
         status: 'Dicek',
         totalCost: 0,
         isCostConfirmed: false,
