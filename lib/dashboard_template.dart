@@ -13,6 +13,7 @@ import 'promo_page.dart';
 import 'qr_member_widgets.dart';
 import 'service_progress_page.dart';
 import 'splash_admin_page.dart';
+import 'service_history_page.dart';
 
 // ============================================================================
 // PUSAT WARNA & BENTUK (GANTI WARNA UTAMA APLIKASI DI SINI KAPAN SAJA)
@@ -124,7 +125,10 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       if (mounted && picked != null) await _handleMenuTap(picked);
       return;
     }
-    if (id == 'service') return setState(() => _navIndex = 0);
+    if (id == 'service') {
+  Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: widget.ctrl)));
+  return;
+    }
     if (id == 'checkin_misi') return setState(() => _navIndex = 2);
     if (id == 'lokasi') {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage(bgColor: DashTheme.bg, primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted)));
