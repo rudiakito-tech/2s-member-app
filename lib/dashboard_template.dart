@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'affiliate_page.dart';
 import 'app_config.dart';
 import 'auth_page.dart';
 import 'cloudinary_service.dart';
@@ -127,6 +128,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     if (id == 'checkin_misi') return setState(() => _navIndex = 2);
     if (id == 'lokasi') {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage(bgColor: DashTheme.bg, primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted)));
+    } else if (id == 'affiliasi') {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl)));
     } else if (id == 'mini_game') {
       setState(() { _selectedCategory = 'Game'; _navIndex = 1; });
     } else if (id == 'store') {
@@ -135,8 +138,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; });
     } else if (id == 'peringkat') {
       _showLeaderboardSheet();
-    } else if (id == 'affiliasi') {
-      _showAffiliateSheet();
     } else if (id == 'point_saya') {
       _showMyPointsSheet();
     }
@@ -208,14 +209,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
         const SizedBox(height: 16),
 
-        // BANNER PROMO INTERAKTIF (TOMBOL TUJUAN DINAMIS KE HALAMAN INTERNAL / SOSMED)
-        HomePromoCarousel(
-          ctrl: ctrl,
-          primaryColor: DashTheme.primary,
-          textDark: DashTheme.textDark,
-          textMuted: DashTheme.textMuted,
-          onNavigateInternal: _handleMenuTap,
-        ),
+        HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted, onNavigateInternal: _handleMenuTap),
         const SizedBox(height: 18),
 
         _sectionHeader('Menu Layanan', onSeeAll: () => _handleMenuTap('lainnya')),
@@ -583,8 +577,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         Container(
           padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16),
           child: Row(children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Kode Affiliate Anda', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)), Text('${u.referralCode} • Bonus +100 pts/teman', style: const TextStyle(fontSize: 12, color: DashTheme.primary, fontWeight: FontWeight.w600))])),
-            OutlinedButton(onPressed: () { Clipboard.setData(ClipboardData(text: u.referralCode)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kode referral disalin!'))); }, child: const Text('Salin')),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Program Afiliasi 2S', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)), Text('${u.referralCode} • Komisi 10% & Bonus Poin', style: const TextStyle(fontSize: 12, color: DashTheme.primary, fontWeight: FontWeight.w600))])),
+            FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF6A1B9A)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: ctrl))), child: const Text('Buka')),
           ]),
         ),
         const SizedBox(height: 14),
@@ -628,26 +622,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           ]),
         ),
       );
-
-  void _showAffiliateSheet() {
-    final u = widget.ctrl.currentUser;
-    if (u == null) return _promptLogin('melihat Program Affiliasi');
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Program Affiliasi 2S Member', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          const Text('Bagikan kode di bawah ke teman Anda. Teman dapat +50 poin & Anda langsung dapat +100 poin!', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: DashTheme.textMuted)),
-          const SizedBox(height: 14),
-          Container(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12), decoration: _cardDeco(color: DashTheme.primarySoft, border: DashTheme.primary, r: 14), child: Text(u.referralCode, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: DashTheme.primary))),
-          const SizedBox(height: 14),
-          SizedBox(width: double.infinity, child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () { Clipboard.setData(ClipboardData(text: u.referralCode)); Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kode Affiliasi disalin!'))); }, icon: const Icon(Icons.copy), label: const Text('Salin Kode Affiliasi'))),
-        ]),
-      ),
-    );
-  }
 
   void _showMyPointsSheet() {
     final u = widget.ctrl.currentUser;
