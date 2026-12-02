@@ -6,7 +6,9 @@ import 'create_nota_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
 import 'menu_layanan_page.dart';
+import 'photo_viewer_page.dart';
 import 'service_nota_page.dart';
+import 'service_progress_page.dart';
 
 class ServiceDetailPage extends StatelessWidget {
   final AppDataController ctrl;
@@ -46,14 +48,12 @@ class ServiceDetailPage extends StatelessWidget {
     }
     const ordered = ['Diterima', 'Dicek', 'Diperbaiki', 'Selesai', 'Diambil'];
     final curIdx = ordered.indexOf(ctrl.normalizeStage(s.status));
-    return List.generate(ordered.length, (i) {
-      return ServiceStatusStep(
-        title: ordered[i],
-        timestamp: i == 0 ? s.createdAt : (i == curIdx ? (s.completedAt ?? s.createdAt) : null),
-        isDone: i < curIdx || (curIdx >= 3 && i <= curIdx),
-        isActive: i == curIdx,
-      );
-    });
+    return List.generate(ordered.length, (i) => ServiceStatusStep(
+          title: ordered[i],
+          timestamp: i == 0 ? s.createdAt : (i == curIdx ? (s.completedAt ?? s.createdAt) : null),
+          isDone: i < curIdx || (curIdx >= 3 && i <= curIdx),
+          isActive: i == curIdx,
+        ));
   }
 
   List<WarrantyPartItem> _resolveWarranties(ServiceOrder s) {
@@ -67,9 +67,7 @@ class ServiceDetailPage extends StatelessWidget {
     final costText = (s.isCostConfirmed && s.totalCost > 0) ? ctrl.formatRupiah(s.totalCost) : 'Menunggu konfirmasi';
     final msg = '*Info Service 2S Service HP*\nNo. Service: ${s.id}\nNo. Nota: ${s.invoiceNo}\nUnit: ${s.fullDeviceName}\nTindakan: ${s.replacedPart}\nStatus: ${s.status}\nBiaya: $costText';
     await Clipboard.setData(ClipboardData(text: msg));
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ringkasan detail service disalin!')));
-    }
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ringkasan detail service disalin!')));
     await launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(msg)}'), mode: LaunchMode.externalApplication);
   }
 
@@ -86,6 +84,7 @@ class ServiceDetailPage extends StatelessWidget {
     final warranties = _resolveWarranties(s);
     final isCancelled = s.status.toLowerCase() == 'dibatalkan' || s.status.toLowerCase() == 'batal';
     final isDone = s.status.toLowerCase() == 'selesai' || s.status.toLowerCase() == 'diambil';
+    final isAdmin = ctrl.isAdminMode && ctrl.canUseAdmin && !isPreview;
 
     return Scaffold(
       body: JpBackdrop(
@@ -102,25 +101,26 @@ class ServiceDetailPage extends StatelessWidget {
                     CircleAvatar(
                       radius: 18,
                       backgroundColor: Colors.white.withValues(alpha: 0.9),
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy),
-                        onPressed: () => Navigator.pop(context),
+                      child: IconButton(padding: EdgeInsets.zero, icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy), onPressed: () => Navigator.pop(context)),
+                    ),
+                    const Expanded(child: Text('Detail Service', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy))),
+                    if (isAdmin)
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Colors.white.withValues(alpha: 0.9),
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          tooltip: 'Kelola Progres (Kasir)',
+                          icon: const Icon(Icons.tune, size: 18, color: JpColors.orange),
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: ctrl, order: s, isAdmin: true))),
+                        ),
+                      )
+                    else
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Colors.white.withValues(alpha: 0.9),
+                        child: IconButton(padding: EdgeInsets.zero, tooltip: 'Bagikan', icon: const Icon(Icons.share, size: 17, color: JpColors.navy), onPressed: () => _shareSummary(context, s)),
                       ),
-                    ),
-                    const Expanded(
-                      child: Text('Detail Service', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy)),
-                    ),
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: Colors.white.withValues(alpha: 0.9),
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        tooltip: 'Bagikan',
-                        icon: const Icon(Icons.share, size: 17, color: JpColors.navy),
-                        onPressed: () => _shareSummary(context, s),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -155,14 +155,11 @@ class ServiceDetailPage extends StatelessWidget {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(color: st.bg, borderRadius: BorderRadius.circular(20)),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(st.icon, size: 13, color: st.fg),
-                                      const SizedBox(width: 5),
-                                      Text(s.status, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: st.fg)),
-                                    ],
-                                  ),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Icon(st.icon, size: 13, color: st.fg),
+                                    const SizedBox(width: 5),
+                                    Text(s.status, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: st.fg)),
+                                  ]),
                                 ),
                               ],
                             ),
@@ -172,7 +169,32 @@ class ServiceDetailPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
 
-                    // 2. INFORMASI TRANSAKSI & DETAIL PERBAIKAN
+                    // 2. FOTO BEFORE & AFTER INTERAKTIF (TAP -> ZOOM, DOWNLOAD, TANYA WA)
+                    _whiteCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('Foto Kondisi (Before & After)', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                              Text('Tap foto untuk Zoom / Tanya', style: TextStyle(fontSize: 11, color: JpColors.orange, fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(child: _clickablePhotoBox(context, title: 'Foto Before', url: s.beforePhotoUrl, order: s)),
+                              const SizedBox(width: 10),
+                              Expanded(child: _clickablePhotoBox(context, title: 'Foto After', url: s.afterPhotoUrl, order: s)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // 3. INFORMASI TRANSAKSI & DETAIL PERBAIKAN
                     _whiteCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,13 +215,11 @@ class ServiceDetailPage extends StatelessWidget {
                           const SizedBox(height: 8),
                           _infoIconRow(Icons.storefront, 'Cabang Service', s.branchName),
                           const Divider(height: 22),
-                          const Row(
-                            children: [
-                              Icon(Icons.settings, size: 18, color: JpColors.navy),
-                              SizedBox(width: 6),
-                              Text('Detail Perbaikan', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
-                            ],
-                          ),
+                          const Row(children: [
+                            Icon(Icons.settings, size: 18, color: JpColors.navy),
+                            SizedBox(width: 6),
+                            Text('Detail Perbaikan', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                          ]),
                           const SizedBox(height: 8),
                           _kvRow('Keluhan', s.complaint),
                           if (s.techNote.isNotEmpty) _kvRow('Pemeriksaan', s.techNote),
@@ -210,7 +230,7 @@ class ServiceDetailPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
 
-                    // 3. RINCIAN BIAYA (AMAN JIKA BELUM DIKONFIRMASI)
+                    // 4. RINCIAN BIAYA
                     _whiteCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,10 +242,7 @@ class ServiceDetailPage extends StatelessWidget {
                               width: double.infinity,
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(10), border: Border.all(color: JpColors.gold)),
-                              child: const Text(
-                                'Biaya akhir belum dikonfirmasi. Akan diinformasikan setelah pemeriksaan teknisi selesai.',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JpColors.navy),
-                              ),
+                              child: const Text('Biaya akhir belum dikonfirmasi. Akan diinformasikan setelah pemeriksaan teknisi selesai.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JpColors.navy)),
                             )
                           else ...[
                             if (s.laborCost > 0) _kvRow('Biaya Jasa', ctrl.formatRupiah(s.laborCost)),
@@ -241,7 +258,7 @@ class ServiceDetailPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
 
-                    // 4. TIMELINE STATUS SERVICE (DINAMIS DARI DATA)
+                    // 5. TIMELINE STATUS SERVICE
                     _whiteCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -258,21 +275,15 @@ class ServiceDetailPage extends StatelessWidget {
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Column(
-                                  children: [
-                                    Container(
-                                      width: 22,
-                                      height: 22,
-                                      decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-                                      child: Icon(
-                                        step.isDone || step.isActive ? (isCancelled && step.isActive ? Icons.close : Icons.check) : Icons.circle,
-                                        size: 13,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    if (!isLast) Container(width: 2, height: 34, color: dotColor.withValues(alpha: 0.4)),
-                                  ],
-                                ),
+                                Column(children: [
+                                  Container(
+                                    width: 22,
+                                    height: 22,
+                                    decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                                    child: Icon(step.isDone || step.isActive ? (isCancelled && step.isActive ? Icons.close : Icons.check) : Icons.circle, size: 13, color: Colors.white),
+                                  ),
+                                  if (!isLast) Container(width: 2, height: 34, color: dotColor.withValues(alpha: 0.4)),
+                                ]),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Padding(
@@ -280,18 +291,9 @@ class ServiceDetailPage extends StatelessWidget {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          step.title,
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: step.isDone || step.isActive ? FontWeight.w800 : FontWeight.w600,
-                                            color: step.isDone || step.isActive ? JpColors.navy : JpColors.navyMuted,
-                                          ),
-                                        ),
-                                        if (step.timestamp != null)
-                                          Text(ctrl.formatDateTime(step.timestamp!), style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
-                                        if (step.note.isNotEmpty)
-                                          Text(step.note, style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569))),
+                                        Text(step.title, style: TextStyle(fontSize: 13.5, fontWeight: step.isDone || step.isActive ? FontWeight.w800 : FontWeight.w600, color: step.isDone || step.isActive ? JpColors.navy : JpColors.navyMuted)),
+                                        if (step.timestamp != null) Text(ctrl.formatDateTime(step.timestamp!), style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                                        if (step.note.isNotEmpty) Text(step.note, style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569))),
                                       ],
                                     ),
                                   ),
@@ -304,18 +306,16 @@ class ServiceDetailPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
 
-                    // 5. INFORMASI GARANSI PER KOMPONEN
+                    // 6. INFORMASI GARANSI
                     _whiteCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.verified_user, color: JpColors.navy, size: 19),
-                              SizedBox(width: 8),
-                              Text('Informasi Garansi', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
-                            ],
-                          ),
+                          const Row(children: [
+                            Icon(Icons.verified_user, color: JpColors.navy, size: 19),
+                            SizedBox(width: 8),
+                            Text('Informasi Garansi', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                          ]),
                           const SizedBox(height: 10),
                           if (warranties.isEmpty)
                             const Text('Tidak ada garansi aktif untuk transaksi ini.', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted))
@@ -334,17 +334,14 @@ class ServiceDetailPage extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(child: Text(w.componentName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: JpColors.navy))),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                          decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
-                                          child: Text(statusLabel, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: statusColor)),
-                                        ),
-                                      ],
-                                    ),
+                                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                                      Expanded(child: Text(w.componentName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: JpColors.navy))),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+                                        child: Text(statusLabel, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: statusColor)),
+                                      ),
+                                    ]),
                                     const SizedBox(height: 4),
                                     Text('Durasi: ${w.durationDays} Hari • ${_formatDateOnly(start)} s/d ${_formatDateOnly(end)}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: JpColors.navy)),
                                     const SizedBox(height: 4),
@@ -358,44 +355,28 @@ class ServiceDetailPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
 
-                    // 6. TOMBOL AKSI DETAIL SERVICE
+                    // 7. TOMBOL AKSI DETAIL
                     JpOrangeButton(
                       label: 'Lihat Nota',
                       icon: Icons.receipt_long,
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceNotaPage(ctrl: ctrl, order: s))),
                     ),
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _whiteOutlineBtn(Icons.share, 'Bagikan Nota', () => _shareSummary(context, s)),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _whiteOutlineBtn(Icons.location_on_outlined, 'Lokasi Cabang', () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage()));
-                          }),
-                        ),
-                      ],
-                    ),
+                    Row(children: [
+                      Expanded(child: _whiteOutlineBtn(Icons.share, 'Bagikan Nota', () => _shareSummary(context, s))),
+                      const SizedBox(width: 8),
+                      Expanded(child: _whiteOutlineBtn(Icons.location_on_outlined, 'Lokasi Cabang', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage())))),
+                    ]),
                     if (ctrl.isAdminMode && ctrl.canUseAdmin) ...[
                       const SizedBox(height: 8),
-                      _whiteOutlineBtn(Icons.build_circle_outlined, 'Service Lagi (Buat Nota Baru)', () {
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => CreateNotaPage(ctrl: ctrl)));
-                      }),
+                      _whiteOutlineBtn(Icons.build_circle_outlined, 'Service Lagi (Buat Nota Baru)', () => Navigator.push(context, MaterialPageRoute(builder: (_) => CreateNotaPage(ctrl: ctrl)))),
                     ],
                     const SizedBox(height: 16),
 
-                    // 7. KARTU BANTUAN CHIBI ("Butuh Bantuan? Hubungi Kami")
                     _whiteCard(
                       child: Row(
                         children: [
-                          Image.asset(
-                            'assets/images/mascot_girl.png',
-                            height: 68,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => const CircleAvatar(radius: 28, backgroundColor: Color(0xFFFFD54F), child: Icon(Icons.support_agent, color: JpColors.navy, size: 30)),
-                          ),
+                          Image.asset('assets/images/mascot_girl.png', height: 68, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const CircleAvatar(radius: 28, backgroundColor: Color(0xFFFFD54F), child: Icon(Icons.support_agent, color: JpColors.navy, size: 30))),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
@@ -429,6 +410,59 @@ class ServiceDetailPage extends StatelessWidget {
     );
   }
 
+  Widget _clickablePhotoBox(BuildContext context, {required String title, required String url, required ServiceOrder order}) {
+    final hasImg = url.isNotEmpty;
+    return GestureDetector(
+      onTap: hasImg
+          ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => PhotoViewerPage(title: title, imageUrl: url, order: order)))
+          : null,
+      child: Column(
+        children: [
+          Container(
+            height: 122,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8EC),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: hasImg ? JpColors.gold : JpColors.inputBorder, width: hasImg ? 1.5 : 1),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: hasImg
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, color: JpColors.navyMuted))),
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.65), borderRadius: BorderRadius.circular(10)),
+                          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.zoom_in, color: Colors.white, size: 13),
+                            SizedBox(width: 3),
+                            Text('Zoom', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                          ]),
+                        ),
+                      ),
+                    ],
+                  )
+                : const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.image_not_supported_outlined, color: JpColors.navyMuted, size: 28),
+                      SizedBox(height: 4),
+                      Text('Belum ada foto', style: TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 5),
+          Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: JpColors.navy)),
+        ],
+      ),
+    );
+  }
+
   Widget _whiteCard({required Widget child}) => Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -443,12 +477,7 @@ class ServiceDetailPage extends StatelessWidget {
   Widget _infoIconRow(IconData icon, String label, String value) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(8)),
-            child: Icon(icon, size: 16, color: JpColors.navy),
-          ),
+          Container(width: 30, height: 30, decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(8)), child: Icon(icon, size: 16, color: JpColors.navy)),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -469,12 +498,7 @@ class ServiceDetailPage extends StatelessWidget {
           children: [
             SizedBox(width: 108, child: Text(k, style: const TextStyle(fontSize: 12.5, color: JpColors.navyMuted))),
             const Text(': ', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted)),
-            Expanded(
-              child: Text(
-                v,
-                style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.w900 : FontWeight.w700, color: JpColors.navy),
-              ),
-            ),
+            Expanded(child: Text(v, style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.w900 : FontWeight.w700, color: JpColors.navy))),
           ],
         ),
       );
@@ -482,12 +506,7 @@ class ServiceDetailPage extends StatelessWidget {
   Widget _whiteOutlineBtn(IconData icon, String label, VoidCallback onTap) => SizedBox(
         height: 44,
         child: OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            backgroundColor: Colors.white.withValues(alpha: 0.94),
-            foregroundColor: JpColors.navy,
-            side: const BorderSide(color: JpColors.inputBorder),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          ),
+          style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.94), foregroundColor: JpColors.navy, side: const BorderSide(color: JpColors.inputBorder), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22))),
           onPressed: onTap,
           icon: Icon(icon, size: 17),
           label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
