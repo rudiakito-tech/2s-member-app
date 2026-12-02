@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'app_config.dart';
 import 'auth_page.dart';
 import 'cloudinary_service.dart';
 import 'create_nota_page.dart';
@@ -109,6 +110,13 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
 
   void _openProgress(ServiceOrder s) => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: widget.ctrl, order: s, isAdmin: widget.ctrl.isAdminMode)));
 
+  Future<void> _openHelpAndComplaintsWa() async {
+    final u = widget.ctrl.currentUser;
+    final info = u != null ? ' (Member: ${u.name} - ${u.phone})' : '';
+    final text = 'Halo Admin Bantuan & Aduan 2S Service HP$info, saya ingin bertanya atau menyampaikan aduan terkait layanan/aplikasi 2S Member.';
+    await launchUrl(Uri.parse('https://wa.me/${AppConfig.businessWaNumber}?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
+  }
+
   Future<void> _handleMenuTap(String id) async {
     if (id == 'lainnya') {
       final picked = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const AllServicesMenuPage(bgColor: DashTheme.bg, primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted)));
@@ -200,8 +208,14 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
         const SizedBox(height: 16),
 
-        // BANNER PROMO INTERAKTIF (FIRESTORE + ADMIN EDIT) TEPAT DI BAWAH PENCARIAN
-        HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted),
+        // BANNER PROMO INTERAKTIF (TOMBOL TUJUAN DINAMIS KE HALAMAN INTERNAL / SOSMED)
+        HomePromoCarousel(
+          ctrl: ctrl,
+          primaryColor: DashTheme.primary,
+          textDark: DashTheme.textDark,
+          textMuted: DashTheme.textMuted,
+          onNavigateInternal: _handleMenuTap,
+        ),
         const SizedBox(height: 18),
 
         _sectionHeader('Menu Layanan', onSeeAll: () => _handleMenuTap('lainnya')),
@@ -524,6 +538,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           const SizedBox(height: 16),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () => _openAuth(tab: 0), child: const Text('Login Sekarang')),
           TextButton(onPressed: () => _openAuth(tab: 1), child: const Text('Daftar Akun Baru')),
+          OutlinedButton.icon(onPressed: _openHelpAndComplaintsWa, icon: const Icon(Icons.support_agent, color: Colors.green), label: const Text('Bantuan & Aduan (WhatsApp)')),
         ])),
       );
     }
@@ -559,10 +574,12 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         Row(children: [_statCard(Icons.stars, Colors.amber, '${u.points}', 'Poin'), const SizedBox(width: 10), _statCard(Icons.workspace_premium, Colors.blue, u.tier, 'Tier'), const SizedBox(width: 10), _statCard(Icons.local_fire_department, Colors.deepOrange, '${u.checkInStreak} Hr', 'Streak')]),
         if (ctrl.isAdminMode && ctrl.canUseAdmin) ...[
           const SizedBox(height: 14),
-          Card(color: DashTheme.primarySoft, child: ListTile(leading: const Icon(Icons.local_offer, color: DashTheme.primary), title: const Text('Kelola Banner Promo (Admin)', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${ctrl.promos.length} promo tersimpan di Firestore'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoListPage(ctrl: ctrl, primaryColor: DashTheme.primary))))),
+          Card(color: DashTheme.primarySoft, child: ListTile(leading: const Icon(Icons.local_offer, color: DashTheme.primary), title: const Text('Kelola Banner Promo (Admin)', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${ctrl.promos.length} promo tersimpan di Firestore'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoListPage(ctrl: ctrl, primaryColor: DashTheme.primary, onNavigateInternal: _handleMenuTap))))),
           Card(color: DashTheme.primarySoft, child: ListTile(leading: const Icon(Icons.wallpaper, color: DashTheme.primary), title: const Text('Kelola Splash Screen (Admin)', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Aktif: ${ctrl.splashConfig.type.toUpperCase()} (${ctrl.splashConfig.durationSeconds}s)'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: ctrl))))),
         ],
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
+        Card(child: ListTile(leading: const Icon(Icons.support_agent, color: Colors.green), title: const Text('Bantuan & Aduan', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Hubungi Admin 2S Service via WhatsApp'), trailing: const Icon(Icons.chevron_right), onTap: _openHelpAndComplaintsWa)),
+        const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16),
           child: Row(children: [
