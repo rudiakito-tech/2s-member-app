@@ -23,7 +23,7 @@ class SplashConfig {
 }
 
 class PromoBannerItem {
-  final String id, title, subtitle, description, tag, imageUrl, terms, validUntil;
+  final String id, title, subtitle, description, tag, imageUrl, terms, validUntil, actionType, actionLabel, actionTarget;
   final bool isActive;
   final DateTime createdAt;
 
@@ -36,6 +36,9 @@ class PromoBannerItem {
     this.imageUrl = '',
     this.terms = '',
     this.validUntil = '',
+    this.actionType = 'none',
+    this.actionLabel = '',
+    this.actionTarget = '',
     this.isActive = true,
     required this.createdAt,
   });
@@ -274,7 +277,6 @@ class AppDataController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // PROMO BANNER FIRESTORE (LIVE SYNC + CRUD ADMIN)
   void _listenPromos() {
     _promoSub?.cancel();
     _promoSub = _db.collection('promos').orderBy('createdAt', descending: true).snapshots().listen((snap) async {
@@ -289,6 +291,9 @@ class AppDataController extends ChangeNotifier {
           'imageUrl': '',
           'terms': 'Berlaku untuk seluruh member aktif 2S. Tunjukkan QR Member saat pembayaran di kasir.',
           'validUntil': '31 Des 2026',
+          'actionType': 'internal',
+          'actionLabel': 'Lihat Lokasi Cabang',
+          'actionTarget': 'lokasi',
           'isActive': true,
           'createdAt': FieldValue.serverTimestamp(),
         });
@@ -300,6 +305,9 @@ class AppDataController extends ChangeNotifier {
           'imageUrl': '',
           'terms': 'Poin masuk otomatis setelah teman berhasil verifikasi WhatsApp.',
           'validUntil': 'Berlaku Terus',
+          'actionType': 'internal',
+          'actionLabel': 'Buka Program Affiliasi',
+          'actionTarget': 'affiliasi',
           'isActive': true,
           'createdAt': FieldValue.serverTimestamp(),
         });
@@ -317,6 +325,9 @@ class AppDataController extends ChangeNotifier {
           imageUrl: d['imageUrl'] ?? '',
           terms: d['terms'] ?? '',
           validUntil: d['validUntil'] ?? '',
+          actionType: d['actionType'] ?? 'none',
+          actionLabel: d['actionLabel'] ?? '',
+          actionTarget: d['actionTarget'] ?? '',
           isActive: d['isActive'] ?? true,
           createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
         );
@@ -334,6 +345,9 @@ class AppDataController extends ChangeNotifier {
     required String imageUrl,
     required String terms,
     required String validUntil,
+    String actionType = 'none',
+    String actionLabel = '',
+    String actionTarget = '',
     required bool isActive,
   }) async {
     final payload = {
@@ -344,6 +358,9 @@ class AppDataController extends ChangeNotifier {
       'imageUrl': imageUrl,
       'terms': terms,
       'validUntil': validUntil,
+      'actionType': actionType,
+      'actionLabel': actionLabel,
+      'actionTarget': actionTarget,
       'isActive': isActive,
     };
     if (id != null && id.isNotEmpty) {
@@ -353,13 +370,8 @@ class AppDataController extends ChangeNotifier {
     }
   }
 
-  Future<void> togglePromoActive(PromoBannerItem p) async {
-    await _db.collection('promos').doc(p.id).update({'isActive': !p.isActive});
-  }
-
-  Future<void> deletePromo(String id) async {
-    await _db.collection('promos').doc(id).delete();
-  }
+  Future<void> togglePromoActive(PromoBannerItem p) async => await _db.collection('promos').doc(p.id).update({'isActive': !p.isActive});
+  Future<void> deletePromo(String id) async => await _db.collection('promos').doc(id).delete();
 
   void _listenStoreCatalog() {
     _prodSub?.cancel();
