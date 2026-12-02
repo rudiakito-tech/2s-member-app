@@ -61,12 +61,43 @@ class MemberUser {
   String get tier => points >= 2000 ? 'Platinum' : (points >= 1000 ? 'Gold' : (points >= 400 ? 'Silver' : 'Bronze'));
 }
 
+class WarrantyPartItem {
+  final String componentName;
+  final int durationDays;
+  final String terms;
+  const WarrantyPartItem({
+    required this.componentName,
+    required this.durationDays,
+    this.terms = 'Berlaku khusus kerusakan atau komponen yang sama, bukan akibat jatuh/terkena cairan.',
+  });
+}
+
+class ServiceStatusStep {
+  final String title;
+  final DateTime? timestamp;
+  final String note;
+  final bool isDone;
+  final bool isActive;
+  const ServiceStatusStep({
+    required this.title,
+    this.timestamp,
+    this.note = '',
+    this.isDone = false,
+    this.isActive = false,
+  });
+}
+
 class ServiceOrder {
   final String id, invoiceNo, customerPhone, customerName, brand, deviceType, deviceName, complaint, replacedPart;
   final String beforePhotoUrl, afterPhotoUrl, claimCode, paymentStatus, sparepartSource, sparepartNote, techNote;
+  final String branchName, branchAddress, technician, paymentMethod;
   String status;
-  final int totalCost, paidAmount, sparepartCost, warrantyDays;
+  final int totalCost, paidAmount, sparepartCost, warrantyDays, laborCost, customerPartsCost, discount;
   final DateTime createdAt;
+  final DateTime? estimatedCompletionAt, completedAt;
+  final bool isCostConfirmed;
+  final List<WarrantyPartItem> warrantyItems;
+  final List<ServiceStatusStep> statusHistory;
   bool warrantyClaimed, claimUsed, pointsAwarded;
 
   ServiceOrder({
@@ -89,6 +120,18 @@ class ServiceOrder {
     this.sparepartSource = 'Kas Toko',
     this.sparepartNote = '',
     this.techNote = '',
+    this.branchName = '2S Service Pusat',
+    this.branchAddress = 'Jl. Contoh Alamat Toko No. 12',
+    this.technician = '',
+    this.paymentMethod = '-',
+    this.laborCost = 0,
+    this.customerPartsCost = 0,
+    this.discount = 0,
+    this.estimatedCompletionAt,
+    this.completedAt,
+    this.isCostConfirmed = true,
+    this.warrantyItems = const [],
+    this.statusHistory = const [],
     required this.status,
     required this.totalCost,
     required this.createdAt,
@@ -99,7 +142,7 @@ class ServiceOrder {
 
   String get fullDeviceName => '$brand $deviceType'.trim().isNotEmpty ? '$brand $deviceType'.trim() : deviceName;
   int get remainingPayment => paymentStatus == 'Lunas' ? 0 : ((totalCost - paidAmount) < 0 ? 0 : (totalCost - paidAmount));
-  DateTime get warrantyExpiredAt => createdAt.add(Duration(days: warrantyDays));
+  DateTime get warrantyExpiredAt => (completedAt ?? createdAt).add(Duration(days: warrantyDays));
   int get remainingWarrantyDays {
     final diff = warrantyExpiredAt.difference(DateTime.now()).inDays;
     return diff < 0 ? 0 : diff;
