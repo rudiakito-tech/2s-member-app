@@ -7,6 +7,7 @@ import 'cloudinary_service.dart';
 import 'create_nota_page.dart';
 import 'data_store.dart';
 import 'menu_layanan_page.dart';
+import 'promo_page.dart';
 import 'qr_member_widgets.dart';
 import 'service_progress_page.dart';
 import 'splash_admin_page.dart';
@@ -197,11 +198,17 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           height: 46, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: _cardDeco(r: DashTheme.pillRadius),
           child: TextField(controller: _searchC, onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()), decoration: const InputDecoration(border: InputBorder.none, icon: Icon(Icons.search, color: DashTheme.primary), hintText: 'Cari no. nota, tipe HP, atau nama...', hintStyle: TextStyle(color: DashTheme.textMuted, fontSize: 13))),
         ),
+        const SizedBox(height: 16),
+
+        // BANNER PROMO INTERAKTIF (FIRESTORE + ADMIN EDIT) TEPAT DI BAWAH PENCARIAN
+        HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted),
         const SizedBox(height: 18),
+
         _sectionHeader('Menu Layanan', onSeeAll: () => _handleMenuTap('lainnya')),
         const SizedBox(height: 12),
         ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
         const SizedBox(height: 16),
+
         if (ctrl.isAdminMode && ctrl.canUseAdmin) ...[
           Container(
             padding: const EdgeInsets.all(14),
@@ -217,6 +224,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           ),
           const SizedBox(height: 16),
         ],
+
         Text(ctrl.isGuest ? 'Gabung Member 2S' : 'Servis & Nota Saya', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
         const SizedBox(height: 10),
         if (ctrl.isGuest)
@@ -251,8 +259,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               child: GestureDetector(
                 onTap: () => ctrl.isGuest ? _promptLogin('membeli produk Store') : _showCheckoutDialog(p),
                 child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: _cardDeco(),
+                  padding: const EdgeInsets.all(10), decoration: _cardDeco(),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Container(height: 80, width: double.infinity, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12)), child: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(p.photoUrl, fit: BoxFit.cover)) : const Icon(Icons.shopping_bag, size: 34, color: DashTheme.primary)),
                     const SizedBox(height: 8),
@@ -307,12 +314,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   }
 
   Widget _miniServiceCard(ServiceOrder s) => Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: _cardDeco(),
+        margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), decoration: _cardDeco(),
         child: ListTile(
-          contentPadding: EdgeInsets.zero,
-          onTap: () => _openProgress(s),
+          contentPadding: EdgeInsets.zero, onTap: () => _openProgress(s),
           leading: const CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Icon(Icons.build_circle, color: DashTheme.primary)),
           title: Text('${s.fullDeviceName} (${s.status})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
           subtitle: Text('${s.invoiceNo} • ${widget.ctrl.formatRupiah(s.totalCost)} • ${s.paymentStatus}', style: const TextStyle(fontSize: 12, color: DashTheme.textMuted)),
@@ -555,6 +559,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         Row(children: [_statCard(Icons.stars, Colors.amber, '${u.points}', 'Poin'), const SizedBox(width: 10), _statCard(Icons.workspace_premium, Colors.blue, u.tier, 'Tier'), const SizedBox(width: 10), _statCard(Icons.local_fire_department, Colors.deepOrange, '${u.checkInStreak} Hr', 'Streak')]),
         if (ctrl.isAdminMode && ctrl.canUseAdmin) ...[
           const SizedBox(height: 14),
+          Card(color: DashTheme.primarySoft, child: ListTile(leading: const Icon(Icons.local_offer, color: DashTheme.primary), title: const Text('Kelola Banner Promo (Admin)', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${ctrl.promos.length} promo tersimpan di Firestore'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoListPage(ctrl: ctrl, primaryColor: DashTheme.primary))))),
           Card(color: DashTheme.primarySoft, child: ListTile(leading: const Icon(Icons.wallpaper, color: DashTheme.primary), title: const Text('Kelola Splash Screen (Admin)', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Aktif: ${ctrl.splashConfig.type.toUpperCase()} (${ctrl.splashConfig.durationSeconds}s)'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: ctrl))))),
         ],
         const SizedBox(height: 14),
