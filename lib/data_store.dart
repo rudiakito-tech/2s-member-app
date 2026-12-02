@@ -12,7 +12,7 @@ import 'models.dart';
 export 'models.dart';
 
 class AppDataController extends ChangeNotifier {
-  static const List<String> serviceStages = ['Diterima', 'Dicek', 'Diperbaiki', 'Selesai', 'Diambil'];
+  static const List<String> serviceStages = ['Diterima', 'Dicek', 'Diperbaiki', 'Selesai', 'Diambil', 'Dibatalkan'];
 
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   SplashConfig splashConfig = const SplashConfig();
@@ -42,11 +42,18 @@ class AppDataController extends ChangeNotifier {
   int get totalSparepartFromOwner => services.where((s) => s.sparepartSource == 'TF dari Owner').fold(0, (sum, s) => sum + s.sparepartCost);
   int get netStoreCash => totalCashInFromCustomers - totalSparepartFromCash;
 
-  String normalizeStage(String raw) => serviceStages.contains(raw) ? raw : (raw == 'Dikerjakan' ? 'Diperbaiki' : 'Diterima');
+  String normalizeStage(String raw) {
+    if (serviceStages.contains(raw)) return raw;
+    if (raw == 'Batal') return 'Dibatalkan';
+    if (raw == 'Dikerjakan') return 'Diperbaiki';
+    return 'Diterima';
+  }
+
   String get todayKey {
     final n = DateTime.now();
     return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
   }
+
   bool _isSameDay(DateTime? d) => d != null && d.year == DateTime.now().year && d.month == DateTime.now().month && d.day == DateTime.now().day;
 
   String normalizePhone(String p) {
@@ -407,11 +414,7 @@ class AppDataController extends ChangeNotifier {
     final savedDate = (d['claimedMissionDate'] ?? '').toString();
     final List<String> dailyList = savedDate == todayKey ? List<String>.from(d['claimedDailyMissions'] ?? []) : <String>[];
     currentUser = MemberUser(id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, emailMissionClaimed: d['emailMissionClaimed'] ?? false, points: (d['points'] ?? 150) as int, referralCode: d['referralCode'] ?? '2S-$phone', checkInStreak: (d['checkInStreak'] ?? 0) as int, lastCheckInDate: (d['lastCheckInDate'] as Timestamp?)?.toDate(), lastSpinDate: (d['lastSpinDate'] as Timestamp?)?.toDate(), claimedMissionDate: todayKey, claimedDailyMissions: dailyList);
-    await _loadUserHistories();
-    await _loadLeaderboard();
-    _listenServices();
-    _listenStoreOrders();
-    notifyListeners();
+    await _loadUserHistories(); await _loadLeaderboard(); _listenServices(); _listenStoreOrders(); notifyListeners();
   }
 
   Future<void> updateProfilePhoto(String url) async {
@@ -446,7 +449,24 @@ class AppDataController extends ChangeNotifier {
     _srvSub = _db.collection('services').orderBy('createdAt', descending: true).snapshots().listen((snap) {
       services = snap.docs.map((doc) {
         final d = doc.data();
-        return ServiceOrder(id: doc.id, invoiceNo: d['invoiceNo'] ?? '-', customerPhone: d['customerPhone'] ?? '', customerName: d['customerName'] ?? '', brand: d['brand'] ?? '', deviceType: d['deviceType'] ?? '', deviceName: d['deviceName'] ?? '-', complaint: d['complaint'] ?? '-', replacedPart: d['replacedPart'] ?? '-', beforePhotoUrl: (d['beforePhotoUrl'] ?? d['photoUrl'] ?? '').toString(), afterPhotoUrl: (d['afterPhotoUrl'] ?? '').toString(), claimCode: d['claimCode'] ?? '', claimUsed: d['claimUsed'] ?? false, paymentStatus: d['paymentStatus'] ?? 'Belum Bayar', paidAmount: (d['paidAmount'] ?? 0) as int, sparepartCost: (d['sparepartCost'] ?? 0) as int, sparepartSource: d['sparepartSource'] ?? 'Kas Toko', sparepartNote: d['sparepartNote'] ?? '', techNote: d['techNote'] ?? '', status: normalizeStage((d['status'] ?? 'Diterima').toString()), totalCost: (d['totalCost'] ?? 0) as int, createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(), warrantyDays: (d['warrantyDays'] ?? 30) as int, warrantyClaimed: d['warrantyClaimed'] ?? false, pointsAwarded: d['pointsAwarded'] ?? false);
+        final rawW = (d['warrantyItems'] as List?) ?? [];
+        final wItems = rawW.map((e) => WarrantyPartItem(componentName: e['componentName'] ?? '-', durationDays: (e['durationDays'] ?? 0) as int, terms: e['terms'] ?? 'Berlaku untuk kerusakan atau komponen yang sama.')).toList();
+        final rawH = (d['statusHistory'] as List?) ?? [];
+        final hItems = rawH.map((e) => ServiceStatusStep(title: e['title'] ?? '-', timestamp: (e['timestamp'] as Timestamp?)?.toDate(), note: e['note'] ?? '', isDone: e['isDone'] ?? false, isActive: e['isActive'] ?? false)).toList();
+
+        return ServiceOrder(
+          id: doc.id, invoiceNo: d['invoiceNo'] ?? '-', customerPhone: d['customerPhone'] ?? '', customerName: d['customerName'] ?? '',
+          brand: d['brand'] ?? '', deviceType: d['deviceType'] ?? '', deviceName: d['deviceName'] ?? '-', complaint: d['complaint'] ?? '-', replacedPart: d['replacedPart'] ?? '-',
+          beforePhotoUrl: (d['beforePhotoUrl'] ?? d['photoUrl'] ?? '').toString(), afterPhotoUrl: (d['afterPhotoUrl'] ?? '').toString(),
+          claimCode: d['claimCode'] ?? '', claimUsed: d['claimUsed'] ?? false, paymentStatus: d['paymentStatus'] ?? 'Belum Bayar', paidAmount: (d['paidAmount'] ?? 0) as int,
+          sparepartCost: (d['sparepartCost'] ?? 0) as int, sparepartSource: d['sparepartSource'] ?? 'Kas Toko', sparepartNote: d['sparepartNote'] ?? '', techNote: d['techNote'] ?? '',
+          branchName: d['branchName'] ?? '2S Service Pusat', branchAddress: d['branchAddress'] ?? 'Jl. Contoh Alamat Toko No. 12', technician: d['technician'] ?? '',
+          paymentMethod: d['paymentMethod'] ?? '-', laborCost: (d['laborCost'] ?? 0) as int, customerPartsCost: (d['customerPartsCost'] ?? 0) as int, discount: (d['discount'] ?? 0) as int,
+          isCostConfirmed: d['isCostConfirmed'] ?? true, estimatedCompletionAt: (d['estimatedCompletionAt'] as Timestamp?)?.toDate(), completedAt: (d['completedAt'] as Timestamp?)?.toDate(),
+          warrantyItems: wItems, statusHistory: hItems, status: normalizeStage((d['status'] ?? 'Diterima').toString()), totalCost: (d['totalCost'] ?? 0) as int,
+          createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(), warrantyDays: (d['warrantyDays'] ?? 30) as int,
+          warrantyClaimed: d['warrantyClaimed'] ?? false, pointsAwarded: d['pointsAwarded'] ?? false,
+        );
       }).toList();
       notifyListeners();
     });
@@ -551,7 +571,15 @@ class AppDataController extends ChangeNotifier {
     await _loadLeaderboard(); notifyListeners();
   }
 
-  Future<ServiceOrder> addNewService({required String custPhone, required String custName, required String brand, required String deviceType, required String complaint, required String repairAction, required int cost, required int warrantyDays, String paymentStatus = 'Belum Bayar', int paidAmount = 0, String beforePhotoUrl = ''}) async {
+  Future<ServiceOrder> addNewService({
+    required String custPhone, required String custName, required String brand, required String deviceType,
+    required String complaint, required String repairAction, required int cost, required int warrantyDays,
+    String paymentStatus = 'Belum Bayar', int paidAmount = 0, String beforePhotoUrl = '', String afterPhotoUrl = '',
+    String branchName = '2S Service Pusat', String branchAddress = 'Jl. Contoh Alamat Toko No. 12',
+    String technician = '', int laborCost = 0, int customerPartsCost = 0, int discount = 0,
+    bool isCostConfirmed = true, String paymentMethod = 'Cash / Tunai', DateTime? estimatedCompletionAt,
+    List<WarrantyPartItem> warrantyItems = const [],
+  }) async {
     final trimmed = custPhone.trim().toUpperCase(), isTemp = trimmed.startsWith('TEMP-'), phone = isTemp ? trimmed : normalizePhone(custPhone), finalName = custName.trim().isEmpty ? 'Member 2S' : custName.trim();
     if (isTemp || phone.length >= 9) {
       final userRef = _db.collection('users').doc(phone);
@@ -562,18 +590,48 @@ class AppDataController extends ChangeNotifier {
       }
     }
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final rnd = Random(), claimCode = List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join(), finalPaid = paymentStatus == 'Lunas' ? cost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount), now = DateTime.now(), inv = '2S-INV-${now.millisecondsSinceEpoch.toString().substring(7)}', fullDevice = '$brand $deviceType'.trim();
-    final docRef = await _db.collection('services').add({'invoiceNo': inv, 'customerPhone': phone, 'customerName': finalName, 'brand': brand.trim(), 'deviceType': deviceType.trim(), 'deviceName': fullDevice.isEmpty ? 'Handphone' : fullDevice, 'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'beforePhotoUrl': beforePhotoUrl, 'photoUrl': beforePhotoUrl, 'afterPhotoUrl': '', 'claimCode': claimCode, 'claimUsed': false, 'paymentStatus': paymentStatus, 'paidAmount': finalPaid, 'sparepartCost': 0, 'sparepartSource': 'Kas Toko', 'sparepartNote': '', 'techNote': '', 'status': 'Diterima', 'totalCost': cost, 'warrantyDays': warrantyDays, 'warrantyClaimed': false, 'pointsAwarded': false, 'createdAt': Timestamp.fromDate(now)});
-    return ServiceOrder(id: docRef.id, invoiceNo: inv, customerPhone: phone, customerName: finalName, brand: brand.trim(), deviceType: deviceType.trim(), deviceName: fullDevice.isEmpty ? 'Handphone' : fullDevice, complaint: complaint.trim(), replacedPart: repairAction.trim(), beforePhotoUrl: beforePhotoUrl, claimCode: claimCode, paymentStatus: paymentStatus, paidAmount: finalPaid, status: 'Diterima', totalCost: cost, createdAt: now, warrantyDays: warrantyDays);
+    final rnd = Random(), claimCode = List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join();
+    final finalPaid = paymentStatus == 'Lunas' ? cost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount);
+    final now = DateTime.now(), inv = '2S-INV-${now.millisecondsSinceEpoch.toString().substring(7)}', fullDevice = '$brand $deviceType'.trim();
+    final wSerialized = warrantyItems.map((w) => {'componentName': w.componentName, 'durationDays': w.durationDays, 'terms': w.terms}).toList();
+    final initialHistory = [{'title': 'Service Diterima', 'timestamp': Timestamp.fromDate(now), 'note': 'Unit diterima di $branchName', 'isDone': true, 'isActive': true}];
+
+    final docRef = await _db.collection('services').add({
+      'invoiceNo': inv, 'customerPhone': phone, 'customerName': finalName, 'brand': brand.trim(), 'deviceType': deviceType.trim(), 'deviceName': fullDevice.isEmpty ? 'Handphone' : fullDevice,
+      'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'beforePhotoUrl': beforePhotoUrl, 'photoUrl': beforePhotoUrl, 'afterPhotoUrl': afterPhotoUrl,
+      'claimCode': claimCode, 'claimUsed': false, 'paymentStatus': paymentStatus, 'paidAmount': finalPaid, 'sparepartCost': 0, 'sparepartSource': 'Kas Toko', 'sparepartNote': '', 'techNote': '',
+      'branchName': branchName, 'branchAddress': branchAddress, 'technician': technician.trim(), 'paymentMethod': paymentMethod, 'laborCost': laborCost, 'customerPartsCost': customerPartsCost,
+      'discount': discount, 'isCostConfirmed': isCostConfirmed, 'estimatedCompletionAt': estimatedCompletionAt != null ? Timestamp.fromDate(estimatedCompletionAt) : null, 'completedAt': null,
+      'warrantyItems': wSerialized, 'statusHistory': initialHistory, 'status': 'Diterima', 'totalCost': cost, 'warrantyDays': warrantyDays, 'warrantyClaimed': false, 'pointsAwarded': false, 'createdAt': Timestamp.fromDate(now),
+    });
+
+    return ServiceOrder(
+      id: docRef.id, invoiceNo: inv, customerPhone: phone, customerName: finalName, brand: brand.trim(), deviceType: deviceType.trim(), deviceName: fullDevice.isEmpty ? 'Handphone' : fullDevice,
+      complaint: complaint.trim(), replacedPart: repairAction.trim(), beforePhotoUrl: beforePhotoUrl, afterPhotoUrl: afterPhotoUrl, claimCode: claimCode,
+      paymentStatus: paymentStatus, paidAmount: finalPaid, branchName: branchName, branchAddress: branchAddress, technician: technician.trim(), paymentMethod: paymentMethod,
+      laborCost: laborCost, customerPartsCost: customerPartsCost, discount: discount, isCostConfirmed: isCostConfirmed, estimatedCompletionAt: estimatedCompletionAt,
+      warrantyItems: warrantyItems, statusHistory: [ServiceStatusStep(title: 'Service Diterima', timestamp: now, note: 'Unit diterima di $branchName', isDone: true, isActive: true)],
+      status: 'Diterima', totalCost: cost, createdAt: now, warrantyDays: warrantyDays,
+    );
   }
 
   Future<void> updateServiceProgress(ServiceOrder s, {required String status, required String complaint, required String repairAction, required int totalCost, required int warrantyDays, required String paymentStatus, required int paidAmount, required String beforePhotoUrl, required String afterPhotoUrl, required int sparepartCost, required String sparepartSource, required String sparepartNote, required String techNote}) async {
     final normalizedPaid = paymentStatus == 'Lunas' ? totalCost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount);
-    await _db.collection('services').doc(s.id).update({'status': status, 'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'totalCost': totalCost, 'warrantyDays': warrantyDays, 'paymentStatus': paymentStatus, 'paidAmount': normalizedPaid, 'beforePhotoUrl': beforePhotoUrl, 'photoUrl': beforePhotoUrl, 'afterPhotoUrl': afterPhotoUrl, 'sparepartCost': sparepartCost, 'sparepartSource': sparepartSource, 'sparepartNote': sparepartNote.trim(), 'techNote': techNote.trim()});
+    final now = DateTime.now();
+    final updatedHist = s.statusHistory.map((h) => {'title': h.title, 'timestamp': h.timestamp != null ? Timestamp.fromDate(h.timestamp!) : null, 'note': h.note, 'isDone': true, 'isActive': false}).toList();
+    if (s.status != status || updatedHist.isEmpty) {
+      updatedHist.add({'title': status, 'timestamp': Timestamp.fromDate(now), 'note': techNote.trim().isNotEmpty ? techNote.trim() : 'Status diperbarui ke $status', 'isDone': status == 'Selesai' || status == 'Diambil', 'isActive': true});
+    }
+    await _db.collection('services').doc(s.id).update({
+      'status': status, 'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'totalCost': totalCost, 'isCostConfirmed': totalCost > 0, 'warrantyDays': warrantyDays,
+      'paymentStatus': paymentStatus, 'paidAmount': normalizedPaid, 'beforePhotoUrl': beforePhotoUrl, 'photoUrl': beforePhotoUrl, 'afterPhotoUrl': afterPhotoUrl,
+      'sparepartCost': sparepartCost, 'sparepartSource': sparepartSource, 'sparepartNote': sparepartNote.trim(), 'techNote': techNote.trim(),
+      'statusHistory': updatedHist, if (status == 'Selesai' || status == 'Diambil') 'completedAt': Timestamp.fromDate(now),
+    });
     if ((status == 'Selesai' || status == 'Diambil') && !s.pointsAwarded && s.customerPhone.isNotEmpty) {
       await _db.collection('services').doc(s.id).update({'pointsAwarded': true});
       await _db.collection('users').doc(s.customerPhone).set({'points': FieldValue.increment(50)}, SetOptions(merge: true));
-      if (s.customerPhone == currentUser?.id) { currentUser!.points += 50; pointHistories.insert(0, PointHistory('Poin Servis ${s.invoiceNo}', 50, DateTime.now())); }
+      if (s.customerPhone == currentUser?.id) { currentUser!.points += 50; pointHistories.insert(0, PointHistory('Poin Servis ${s.invoiceNo}', 50, now)); }
     }
     notifyListeners();
   }
