@@ -24,7 +24,7 @@ class AppDataController extends ChangeNotifier {
   String? pendingGoogleEmail, pendingGoogleName, pendingRegisterPhotoUrl, verifiedResetPhone;
 
   StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub;
-  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub;
+  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub;
 
   List<PromoBannerItem> promos = [];
   List<ServiceOrder> services = [];
@@ -33,6 +33,7 @@ class AppDataController extends ChangeNotifier {
   List<StoreOrder> storeOrders = [];
   List<PointHistory> pointHistories = [];
   List<Map<String, dynamic>> leaderboard = [];
+  List<MemberUser> allCustomers = [];
 
   bool get isGuest => currentUser == null;
   bool get canUseAdmin => !isGuest && AppConfig.adminWaNumbers.contains(currentUser!.phone);
@@ -76,6 +77,21 @@ class AppDataController extends ChangeNotifier {
   String formatDateTime(DateTime dt) => '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} • ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 
   String buildWaOtpMessage(String code) => '*Konfirmasi Akun 2S Member*\n\nPesan ini digunakan untuk mengonfirmasi kepemilikan nomor WhatsApp akun Anda. Setelah mengirim pesan ini, silakan buka kembali aplikasi *2S Member*.\n\nKode Verifikasi: *$code*';
+
+  // FILTER REALTIME PELANGGAN BERDASARKAN AWALAN MAUPUN BAGIAN AKHIR NO. HP
+  List<MemberUser> searchCustomersRealtime(String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return [];
+    final digits = rawQuery.replaceAll(RegExp(r'\D'), '');
+    final altDigits = digits.startsWith('0') && digits.length > 1 ? '62${digits.substring(1)}' : digits;
+    return allCustomers.where((m) {
+      if (m.id.startsWith('TEMP-')) return false;
+      if (digits.isNotEmpty) {
+        if (m.phone.contains(digits) || m.phone.contains(altDigits)) return true;
+      }
+      return m.name.toLowerCase().contains(q);
+    }).take(8).toList();
+  }
 
   Future<String> checkPhoneAccountStatus(String rawInput) async {
     final trimmed = rawInput.trim();
@@ -219,6 +235,27 @@ class AppDataController extends ChangeNotifier {
       vouchers = snap.docs.map((doc) {
         final d = doc.data();
         return VoucherItem(id: doc.id, code: (d['code'] ?? '').toString().toUpperCase(), discountAmount: (d['discountAmount'] ?? 0) as int, minSpend: (d['minSpend'] ?? 0) as int, isActive: d['isActive'] ?? true);
+      }).toList();
+      notifyListeners();
+    });
+  }
+
+  void _listenAllCustomers() {
+    _custSub?.cancel();
+    _custSub = _db.collection('users').limit(500).snapshots().listen((snap) {
+      allCustomers = snap.docs.map((doc) {
+        final d = doc.data();
+        return MemberUser(
+          id: doc.id,
+          name: d['name'] ?? 'Member 2S',
+          phone: (d['phone'] ?? doc.id).toString(),
+          email: d['email'] ?? '',
+          photoUrl: d['photoUrl'] ?? '',
+          isEmailVerified: d['isEmailVerified'] ?? false,
+          isWaVerified: d['isWaVerified'] ?? false,
+          points: (d['points'] ?? 0) as int,
+          referralCode: d['referralCode'] ?? '2S-${doc.id}',
+        );
       }).toList();
       notifyListeners();
     });
@@ -414,7 +451,12 @@ class AppDataController extends ChangeNotifier {
     final savedDate = (d['claimedMissionDate'] ?? '').toString();
     final List<String> dailyList = savedDate == todayKey ? List<String>.from(d['claimedDailyMissions'] ?? []) : <String>[];
     currentUser = MemberUser(id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, emailMissionClaimed: d['emailMissionClaimed'] ?? false, points: (d['points'] ?? 150) as int, referralCode: d['referralCode'] ?? '2S-$phone', checkInStreak: (d['checkInStreak'] ?? 0) as int, lastCheckInDate: (d['lastCheckInDate'] as Timestamp?)?.toDate(), lastSpinDate: (d['lastSpinDate'] as Timestamp?)?.toDate(), claimedMissionDate: todayKey, claimedDailyMissions: dailyList);
-    await _loadUserHistories(); await _loadLeaderboard(); _listenServices(); _listenStoreOrders(); notifyListeners();
+    await _loadUserHistories();
+    await _loadLeaderboard();
+    _listenServices();
+    _listenStoreOrders();
+    if (AppConfig.adminWaNumbers.contains(phone)) _listenAllCustomers();
+    notifyListeners();
   }
 
   Future<void> updateProfilePhoto(String url) async {
@@ -439,8 +481,8 @@ class AppDataController extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('2s_logged_phone');
     try { await FirebaseAuth.instance.signOut(); if (_googleReady) await GoogleSignIn.instance.signOut(); } catch (_) {}
-    await _srvSub?.cancel(); await _ordSub?.cancel();
-    currentUser = null; isAdminMode = false; services = []; storeOrders = []; pointHistories = [];
+    await _srvSub?.cancel(); await _ordSub?.cancel(); await _custSub?.cancel();
+    currentUser = null; isAdminMode = false; services = []; storeOrders = []; pointHistories = []; allCustomers = [];
     notifyListeners();
   }
 
@@ -571,7 +613,6 @@ class AppDataController extends ChangeNotifier {
     await _loadLeaderboard(); notifyListeners();
   }
 
-  // BUAT NOTA DENGAN FORMAT SERVICE ID (SRV-YYMMDD-001) & NO NOTA (SVYYMMDD001)
   Future<ServiceOrder> addNewService({
     required String custPhone, required String custName, required String brand, required String deviceType,
     required String complaint, required String repairAction, required int cost, required int warrantyDays,
@@ -714,7 +755,7 @@ class AppDataController extends ChangeNotifier {
 
   @override
   void dispose() {
-    _otpSub?.cancel(); _splashSub?.cancel(); _promoSub?.cancel(); _srvSub?.cancel(); _prodSub?.cancel(); _vouchSub?.cancel(); _ordSub?.cancel();
+    _otpSub?.cancel(); _splashSub?.cancel(); _promoSub?.cancel(); _srvSub?.cancel(); _prodSub?.cancel(); _vouchSub?.cancel(); _ordSub?.cancel(); _custSub?.cancel();
     super.dispose();
   }
 }
