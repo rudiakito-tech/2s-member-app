@@ -26,10 +26,9 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
   late DateTime _createdAt;
   DateTime? _estimatedAt;
   MemberUser? _foundMember;
-  bool _searched = false, _searching = false, _isTempMode = false, _saving = false;
-  bool _uploadingBefore = false, _uploadingAfter = false, _isCostConfirmed = true;
-  String _beforePhotoUrl = '', _afterPhotoUrl = '';
-  String _paymentStatus = 'Belum Bayar', _paymentMethod = 'Cash / Tunai', _branch = '2S Service Pusat';
+  List<MemberUser> _suggestions = [];
+  bool _isTempMode = false, _saving = false, _uploadingBefore = false, _uploadingAfter = false, _isCostConfirmed = true;
+  String _beforePhotoUrl = '', _afterPhotoUrl = '', _paymentStatus = 'Belum Bayar', _paymentMethod = 'Cash / Tunai', _branch = '2S Service Pusat';
 
   final List<WarrantyPartItem> _extraWarranties = [];
   final _quickBrands = ['Samsung', 'iPhone', 'Xiaomi', 'OPPO', 'Vivo', 'Realme', 'Infinix'];
@@ -41,7 +40,7 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
     _createdAt = DateTime.now();
     _estimatedAt = _createdAt.add(const Duration(hours: 3));
     if ((widget.initialQrRaw ?? '').isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _lookupCustomer(widget.initialQrRaw!));
+      WidgetsBinding.instance.addPostFrameCallback((_) => _lookupExactCustomer(widget.initialQrRaw!));
     }
   }
 
@@ -58,30 +57,54 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
 
   void _activateTempAccount() => setState(() {
         _isTempMode = true;
-        _searched = false;
         _foundMember = null;
+        _suggestions = [];
         _phoneC.text = 'TEMP-${100000 + Random().nextInt(899999)}';
       });
 
-  Future<void> _lookupCustomer(String rawInput) async {
+  void _onPhoneChanged(String val) {
+    if (_isTempMode) return;
+    final matches = widget.ctrl.searchCustomersRealtime(val);
+    final normalized = widget.ctrl.normalizePhone(val);
+    MemberUser? exact;
+    for (final m in matches) {
+      if (m.phone == normalized) {
+        exact = m;
+        break;
+      }
+    }
+    setState(() {
+      _suggestions = val.trim().length >= 2 ? matches : [];
+      _foundMember = exact;
+      if (exact != null && _nameC.text.trim().isEmpty) _nameC.text = exact.name;
+    });
+  }
+
+  void _selectCustomer(MemberUser m) {
+    setState(() {
+      _isTempMode = false;
+      _foundMember = m;
+      _phoneC.text = m.phone;
+      _nameC.text = m.name;
+      _suggestions = [];
+    });
+  }
+
+  Future<void> _lookupExactCustomer(String rawInput) async {
     if (rawInput.trim().toUpperCase().startsWith('TEMP-')) return setState(() => _isTempMode = true);
     final clean = widget.ctrl.normalizePhone(rawInput.replaceFirst('2SMEMBER|', ''));
-    if (clean.length < 9) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Masukkan nomor HP yang valid (min. 9 digit).')));
-      return;
-    }
-    setState(() { _isTempMode = false; _searching = true; _phoneC.text = clean; });
+    setState(() { _isTempMode = false; _phoneC.text = clean; _suggestions = []; });
     final member = await widget.ctrl.lookupMemberByPhone(clean);
     if (!mounted) return;
     setState(() {
-      _searching = false; _searched = true; _foundMember = member;
+      _foundMember = member;
       if (member != null) _nameC.text = member.name;
     });
   }
 
   Future<void> _scanQrCustomer() async {
     final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const QrScannerPage()));
-    if (mounted && raw != null) await _lookupCustomer(raw);
+    if (mounted && raw != null) await _lookupExactCustomer(raw);
   }
 
   Future<void> _uploadPhoto({required bool isBefore}) async {
@@ -152,6 +175,7 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
       builder: (ctx) => AlertDialog(
         title: const Text('Nota Berhasil Dibuat!'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('ID Service: ${order.id}', style: const TextStyle(fontWeight: FontWeight.bold)),
           Text('No. Nota  : ${order.invoiceNo}', style: const TextStyle(fontWeight: FontWeight.bold)),
           Text('Pelanggan : ${order.customerName} (${order.customerPhone})'),
           Text('Unit      : ${order.fullDeviceName}'),
@@ -176,6 +200,9 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
   @override
   Widget build(BuildContext context) {
     final total = _calcTotal, dpVal = _num(_dpC);
+    final digits = _phoneC.text.replaceAll(RegExp(r'\D'), '');
+    final showNewNotice = !_isTempMode && digits.length >= 9 && _foundMember == null && _suggestions.isEmpty;
+
     return Scaffold(
       appBar: AppBar(backgroundColor: JpColors.creamLight, title: const Text('Buat Nota Servis Lengkap', style: TextStyle(fontWeight: FontWeight.w800, color: JpColors.navy))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -183,25 +210,55 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
         const SizedBox(height: 10),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Text('1. Data Pelanggan', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
-            TextButton.icon(onPressed: _activateTempAccount, icon: const Icon(Icons.person_off_outlined, size: 17), label: const Text('Lupa / Tanpa No. HP', style: TextStyle(fontSize: 12))),
+            const Text('1. Data Pelanggan (Cari Real-Time)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
+            TextButton.icon(onPressed: _activateTempAccount, icon: const Icon(Icons.person_off_outlined, size: 17), label: const Text('Tanpa No. HP', style: TextStyle(fontSize: 12))),
           ]),
           TextField(
-            controller: _phoneC, keyboardType: TextInputType.phone, readOnly: _isTempMode, onSubmitted: _lookupCustomer,
+            controller: _phoneC, keyboardType: TextInputType.phone, readOnly: _isTempMode, onChanged: _onPhoneChanged,
             decoration: InputDecoration(
-              labelText: _isTempMode ? 'ID Sementara (Otomatis)' : 'No. HP / WhatsApp Pelanggan', border: const OutlineInputBorder(),
+              labelText: _isTempMode ? 'ID Sementara (Otomatis)' : 'Ketik No. HP Pelanggan (filter otomatis)', border: const OutlineInputBorder(),
               suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (_isTempMode) IconButton(onPressed: () => setState(() { _isTempMode = false; _phoneC.clear(); }), icon: const Icon(Icons.close, color: Colors.red))
-                else IconButton(onPressed: _searching ? null : () => _lookupCustomer(_phoneC.text), icon: _searching ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.search)),
-                IconButton(onPressed: _scanQrCustomer, icon: const Icon(Icons.qr_code_scanner, color: JpColors.orange)),
+                if (_isTempMode) IconButton(onPressed: () => setState(() { _isTempMode = false; _phoneC.clear(); _suggestions = []; }), icon: const Icon(Icons.close, color: Colors.red)),
+                IconButton(tooltip: 'Scan QR Pelanggan', onPressed: _scanQrCustomer, icon: const Icon(Icons.qr_code_scanner, color: JpColors.orange)),
               ]),
             ),
           ),
+          // LIST HASIL FILTER REAL-TIME PELANGGAN
+          if (_suggestions.isNotEmpty && _foundMember == null)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              constraints: const BoxConstraints(maxHeight: 190),
+              decoration: BoxDecoration(color: const Color(0xFFFFFBF2), borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _suggestions.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (_, i) {
+                  final m = _suggestions[i];
+                  return ListTile(
+                    dense: true,
+                    leading: CircleAvatar(radius: 16, backgroundImage: m.photoUrl.isNotEmpty ? NetworkImage(m.photoUrl) : null, child: m.photoUrl.isEmpty ? const Icon(Icons.person, size: 16) : null),
+                    title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    subtitle: Text('${m.phone} • ${m.tier} (${m.points} pts)', style: const TextStyle(fontSize: 11.5)),
+                    trailing: const Icon(Icons.check_circle_outline, color: JpColors.orange, size: 18),
+                    onTap: () => _selectCustomer(m),
+                  );
+                },
+              ),
+            ),
           const SizedBox(height: 8),
-          if (_searched && _foundMember != null)
-            Text('✅ Terdaftar: ${_foundMember!.tier} • ${_foundMember!.points} Poin', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 12))
-          else if (_searched)
-            const Text('🆕 Pelanggan baru otomatis didaftarkan.', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 12)),
+          if (_foundMember != null)
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+              child: Text('✅ Terdaftar: ${_foundMember!.name} • ${_foundMember!.tier} (${_foundMember!.points} pts)', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 12)),
+            )
+          else if (showNewNotice)
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+              child: const Text('🆕 Tidak ada yang cocok — Akun Member Baru (+150 Poin) akan dibuatkan otomatis saat nota disimpan.', style: TextStyle(color: Color(0xFF9A5B13), fontWeight: FontWeight.bold, fontSize: 12)),
+            ),
           const SizedBox(height: 8),
           TextField(controller: _nameC, decoration: const InputDecoration(labelText: 'Nama Pelanggan', border: OutlineInputBorder())),
         ]))),
@@ -214,11 +271,7 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
           Row(children: [
             Expanded(child: TextField(controller: _techC, decoration: const InputDecoration(labelText: 'Teknisi (opsional)', border: OutlineInputBorder()))),
             const SizedBox(width: 8),
-            Expanded(child: DropdownButtonFormField<int>(
-              value: 3, decoration: const InputDecoration(labelText: 'Estimasi Selesai', border: OutlineInputBorder()),
-              items: const [DropdownMenuItem(value: 3, child: Text('+3 Jam')), DropdownMenuItem(value: 24, child: Text('Besok (1 Hr)')), DropdownMenuItem(value: 72, child: Text('+3 Hari'))],
-              onChanged: (h) => setState(() => _estimatedAt = _createdAt.add(Duration(hours: h ?? 3))),
-            )),
+            Expanded(child: DropdownButtonFormField<int>(value: 3, decoration: const InputDecoration(labelText: 'Estimasi Selesai', border: OutlineInputBorder()), items: const [DropdownMenuItem(value: 3, child: Text('+3 Jam')), DropdownMenuItem(value: 24, child: Text('Besok (1 Hr)')), DropdownMenuItem(value: 72, child: Text('+3 Hari'))], onChanged: (h) => setState(() => _estimatedAt = _createdAt.add(Duration(hours: h ?? 3))))),
           ]),
           const SizedBox(height: 8),
           Wrap(spacing: 6, children: _quickBrands.map((b) => ActionChip(label: Text(b, style: const TextStyle(fontSize: 11.5)), onPressed: () => setState(() => _brandC.text = b))).toList()),
@@ -258,7 +311,7 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
           Wrap(spacing: 6, children: [..._quickWarranties.map((w) => ActionChip(label: Text('$w Hr', style: const TextStyle(fontSize: 11)), onPressed: () => setState(() => _warrantyC.text = w))), ActionChip(avatar: const Icon(Icons.add, size: 15), label: const Text('Multi-Garansi', style: TextStyle(fontSize: 11)), onPressed: _addExtraWarrantyDialog)]),
           if (_extraWarranties.isNotEmpty) ...[
             const SizedBox(height: 6),
-            ..._extraWarranties.map((w) => Chip(label: Text('${w.componentName}: ${w.durationDays} Hr'), onDeleted: () => setState(() => _extraWarranties.remove(w)))),
+            Wrap(spacing: 6, children: _extraWarranties.map((w) => Chip(label: Text('${w.componentName}: ${w.durationDays} Hr'), onDeleted: () => setState(() => _extraWarranties.remove(w)))).toList()),
           ],
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Biaya Sudah Dikonfirmasi (Final)', style: TextStyle(fontSize: 13)), value: _isCostConfirmed, onChanged: (v) => setState(() => _isCostConfirmed = v)),
           Text('Total Biaya: ${widget.ctrl.formatRupiah(total)}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: JpColors.navy)),
