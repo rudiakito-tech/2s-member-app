@@ -571,6 +571,7 @@ class AppDataController extends ChangeNotifier {
     await _loadLeaderboard(); notifyListeners();
   }
 
+  // BUAT NOTA DENGAN FORMAT SERVICE ID (SRV-YYMMDD-001) & NO NOTA (SVYYMMDD001)
   Future<ServiceOrder> addNewService({
     required String custPhone, required String custName, required String brand, required String deviceType,
     required String complaint, required String repairAction, required int cost, required int warrantyDays,
@@ -589,13 +590,25 @@ class AppDataController extends ChangeNotifier {
         await userRef.collection('point_histories').add({'title': 'Bonus Member Baru (Terdaftar via Nota)', 'amount': 150, 'date': FieldValue.serverTimestamp()});
       }
     }
+
+    final now = DateTime.now();
+    final yymmdd = '${(now.year % 100).toString().padLeft(2, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final prefix = 'SRV-$yymmdd-';
+    int seq = services.where((s) => s.id.startsWith(prefix)).length + 1;
+    String serviceId = '$prefix${seq.toString().padLeft(3, '0')}';
+    while ((await _db.collection('services').doc(serviceId).get()).exists) {
+      seq++;
+      serviceId = '$prefix${seq.toString().padLeft(3, '0')}';
+    }
+    final inv = 'SV$yymmdd${seq.toString().padLeft(3, '0')}';
+
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final rnd = Random(), claimCode = List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join(), finalPaid = paymentStatus == 'Lunas' ? cost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount), now = DateTime.now(), inv = '2S-INV-${now.millisecondsSinceEpoch.toString().substring(7)}', fullDevice = '$brand $deviceType'.trim();
+    final rnd = Random(), claimCode = List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join(), finalPaid = paymentStatus == 'Lunas' ? cost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount), fullDevice = '$brand $deviceType'.trim();
     final wSerialized = warrantyItems.map((w) => {'componentName': w.componentName, 'durationDays': w.durationDays, 'terms': w.terms}).toList();
     final initialHistory = [{'title': 'Service Diterima', 'timestamp': Timestamp.fromDate(now), 'note': 'Unit diterima di $branchName', 'isDone': true, 'isActive': true}];
 
-    final docRef = await _db.collection('services').add({
-      'invoiceNo': inv, 'customerPhone': phone, 'customerName': finalName, 'brand': brand.trim(), 'deviceType': deviceType.trim(), 'deviceName': fullDevice.isEmpty ? 'Handphone' : fullDevice,
+    await _db.collection('services').doc(serviceId).set({
+      'serviceId': serviceId, 'invoiceNo': inv, 'customerPhone': phone, 'customerName': finalName, 'brand': brand.trim(), 'deviceType': deviceType.trim(), 'deviceName': fullDevice.isEmpty ? 'Handphone' : fullDevice,
       'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'beforePhotoUrl': beforePhotoUrl, 'photoUrl': beforePhotoUrl, 'afterPhotoUrl': afterPhotoUrl,
       'claimCode': claimCode, 'claimUsed': false, 'paymentStatus': paymentStatus, 'paidAmount': finalPaid, 'sparepartCost': 0, 'sparepartSource': 'Kas Toko', 'sparepartNote': '', 'techNote': '',
       'branchName': branchName, 'branchAddress': branchAddress, 'technician': technician.trim(), 'paymentMethod': paymentMethod, 'laborCost': laborCost, 'customerPartsCost': customerPartsCost,
@@ -604,7 +617,7 @@ class AppDataController extends ChangeNotifier {
     });
 
     return ServiceOrder(
-      id: docRef.id, invoiceNo: inv, customerPhone: phone, customerName: finalName, brand: brand.trim(), deviceType: deviceType.trim(), deviceName: fullDevice.isEmpty ? 'Handphone' : fullDevice,
+      id: serviceId, invoiceNo: inv, customerPhone: phone, customerName: finalName, brand: brand.trim(), deviceType: deviceType.trim(), deviceName: fullDevice.isEmpty ? 'Handphone' : fullDevice,
       complaint: complaint.trim(), replacedPart: repairAction.trim(), beforePhotoUrl: beforePhotoUrl, afterPhotoUrl: afterPhotoUrl, claimCode: claimCode,
       paymentStatus: paymentStatus, paidAmount: finalPaid, branchName: branchName, branchAddress: branchAddress, technician: technician.trim(), paymentMethod: paymentMethod,
       laborCost: laborCost, customerPartsCost: customerPartsCost, discount: discount, isCostConfirmed: isCostConfirmed, estimatedCompletionAt: estimatedCompletionAt,
