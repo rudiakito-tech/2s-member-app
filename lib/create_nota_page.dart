@@ -18,26 +18,20 @@ class CreateNotaPage extends StatefulWidget {
 }
 
 class _CreateNotaPageState extends State<CreateNotaPage> {
-  final _phoneC = TextEditingController();
-  final _nameC = TextEditingController();
-  final _brandC = TextEditingController();
-  final _typeC = TextEditingController();
-  final _damageC = TextEditingController();
-  final _repairC = TextEditingController();
-  final _priceC = TextEditingController();
-  final _dpC = TextEditingController();
-  final _warrantyC = TextEditingController(text: '30');
+  final _phoneC = TextEditingController(), _nameC = TextEditingController(), _techC = TextEditingController();
+  final _brandC = TextEditingController(), _typeC = TextEditingController(), _damageC = TextEditingController(), _repairC = TextEditingController();
+  final _laborC = TextEditingController(text: '0'), _partsC = TextEditingController(text: '0'), _discC = TextEditingController(text: '0');
+  final _dpC = TextEditingController(), _warrantyC = TextEditingController(text: '30');
 
   late DateTime _createdAt;
+  DateTime? _estimatedAt;
   MemberUser? _foundMember;
-  bool _searched = false;
-  bool _searching = false;
-  bool _isTempMode = false;
-  bool _uploadingPhoto = false;
-  bool _saving = false;
-  String _photoUrl = '';
-  String _paymentStatus = 'Belum Bayar';
+  bool _searched = false, _searching = false, _isTempMode = false, _saving = false;
+  bool _uploadingBefore = false, _uploadingAfter = false, _isCostConfirmed = true;
+  String _beforePhotoUrl = '', _afterPhotoUrl = '';
+  String _paymentStatus = 'Belum Bayar', _paymentMethod = 'Cash / Tunai', _branch = '2S Service Pusat';
 
+  final List<WarrantyPartItem> _extraWarranties = [];
   final _quickBrands = ['Samsung', 'iPhone', 'Xiaomi', 'OPPO', 'Vivo', 'Realme', 'Infinix'];
   final _quickWarranties = ['0', '7', '14', '30', '90'];
 
@@ -45,169 +39,133 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
   void initState() {
     super.initState();
     _createdAt = DateTime.now();
-    if (widget.initialQrRaw != null && widget.initialQrRaw!.isNotEmpty) {
+    _estimatedAt = _createdAt.add(const Duration(hours: 3));
+    if ((widget.initialQrRaw ?? '').isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _lookupCustomer(widget.initialQrRaw!));
     }
   }
 
   @override
   void dispose() {
-    for (final c in [_phoneC, _nameC, _brandC, _typeC, _damageC, _repairC, _priceC, _dpC, _warrantyC]) {
+    for (final c in [_phoneC, _nameC, _techC, _brandC, _typeC, _damageC, _repairC, _laborC, _partsC, _discC, _dpC, _warrantyC]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  void _activateTempAccount() {
-    final code = 100000 + Random().nextInt(899999);
-    setState(() {
-      _isTempMode = true;
-      _searched = false;
-      _foundMember = null;
-      _phoneC.text = 'TEMP-$code';
-    });
-  }
+  int _num(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
+  int get _calcTotal => (_num(_laborC) + _num(_partsC) - _num(_discC)).clamp(0, 999999999);
+
+  void _activateTempAccount() => setState(() {
+        _isTempMode = true;
+        _searched = false;
+        _foundMember = null;
+        _phoneC.text = 'TEMP-${100000 + Random().nextInt(899999)}';
+      });
 
   Future<void> _lookupCustomer(String rawInput) async {
-    final upper = rawInput.trim().toUpperCase();
-    if (upper.startsWith('TEMP-')) {
-      setState(() => _isTempMode = true);
-      return;
-    }
+    if (rawInput.trim().toUpperCase().startsWith('TEMP-')) return setState(() => _isTempMode = true);
     final clean = widget.ctrl.normalizePhone(rawInput.replaceFirst('2SMEMBER|', ''));
     if (clean.length < 9) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Masukkan nomor HP yang valid (min. 9 digit).')));
       return;
     }
-    setState(() {
-      _isTempMode = false;
-      _searching = true;
-      _phoneC.text = clean;
-    });
+    setState(() { _isTempMode = false; _searching = true; _phoneC.text = clean; });
     final member = await widget.ctrl.lookupMemberByPhone(clean);
     if (!mounted) return;
     setState(() {
-      _searching = false;
-      _searched = true;
-      _foundMember = member;
+      _searching = false; _searched = true; _foundMember = member;
       if (member != null) _nameC.text = member.name;
     });
   }
 
   Future<void> _scanQrCustomer() async {
     final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const QrScannerPage()));
-    if (!mounted || raw == null) return;
-    await _lookupCustomer(raw);
+    if (mounted && raw != null) await _lookupCustomer(raw);
   }
 
-  Future<void> _uploadDevicePhoto() async {
-    setState(() => _uploadingPhoto = true);
+  Future<void> _uploadPhoto({required bool isBefore}) async {
+    setState(() => isBefore ? _uploadingBefore = true : _uploadingAfter = true);
     final res = await CloudinaryService.pickAndUpload(context, folder: '2s_member/services');
     if (!mounted) return;
     setState(() {
-      _uploadingPhoto = false;
-      if (res?.url != null) _photoUrl = res!.url!;
+      if (isBefore) { _uploadingBefore = false; if (res?.url != null) _beforePhotoUrl = res!.url!; }
+      else { _uploadingAfter = false; if (res?.url != null) _afterPhotoUrl = res!.url!; }
     });
     if (res?.error != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res!.error!)));
   }
 
+  Future<void> _addExtraWarrantyDialog() async {
+    final compC = TextEditingController(), durC = TextEditingController(text: '7'), termC = TextEditingController(text: 'Berlaku khusus kerusakan atau komponen yang sama.');
+    final item = await showDialog<WarrantyPartItem>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tambah Garansi Komponen'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: compC, decoration: const InputDecoration(labelText: 'Komponen (LCD / Mesin)', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: durC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Durasi (Hari)', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: termC, maxLines: 2, decoration: const InputDecoration(labelText: 'Syarat Garansi', border: OutlineInputBorder())),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(onPressed: () { if (compC.text.trim().isNotEmpty) Navigator.pop(ctx, WarrantyPartItem(componentName: compC.text.trim(), durationDays: int.tryParse(durC.text.trim()) ?? 7, terms: termC.text.trim())); }, child: const Text('Tambah')),
+        ],
+      ),
+    );
+    if (item != null && mounted) setState(() => _extraWarranties.add(item));
+  }
+
   Future<void> _saveNota() async {
-    final rawPhone = _phoneC.text.trim().toUpperCase();
-    final isTemp = rawPhone.startsWith('TEMP-');
+    final rawPhone = _phoneC.text.trim().toUpperCase(), isTemp = rawPhone.startsWith('TEMP-');
     final phone = isTemp ? rawPhone : widget.ctrl.normalizePhone(_phoneC.text);
+    if (!isTemp && phone.length < 9) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nomor HP wajib diisi atau klik Lupa / Tanpa No. HP.'))); return; }
+    if (_nameC.text.trim().isEmpty || _brandC.text.trim().isEmpty || _typeC.text.trim().isEmpty || _damageC.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nama, Merek, Type, & Kerusakan wajib diisi.')));
+      return;
+    }
+    final totalCost = _calcTotal, dpVal = _num(_dpC);
+    if (_paymentStatus == 'DP' && dpVal <= 0) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Masukkan nominal DP.'))); return; }
 
-    if (!isTemp && phone.length < 9) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nomor HP wajib diisi, atau klik "Lupa / Tanpa No. HP".')));
-      return;
-    }
-    if (_nameC.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nama pelanggan wajib diisi.')));
-      return;
-    }
-    if (_brandC.text.trim().isEmpty || _typeC.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Merek dan Type HP wajib diisi.')));
-      return;
-    }
-    if (_damageC.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kerusakan wajib diisi.')));
-      return;
-    }
-
-    final totalCost = int.tryParse(_priceC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
-    final dpVal = int.tryParse(_dpC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
-    if (_paymentStatus == 'DP' && dpVal <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Masukkan nominal DP terlebih dahulu.')));
-      return;
-    }
+    final mainWarr = int.tryParse(_warrantyC.text.trim()) ?? 30;
+    final repairText = _repairC.text.trim().isEmpty ? 'Pengecekan & Servis' : _repairC.text.trim();
+    final warranties = _extraWarranties.isNotEmpty ? _extraWarranties : (mainWarr > 0 ? [WarrantyPartItem(componentName: repairText, durationDays: mainWarr)] : <WarrantyPartItem>[]);
 
     setState(() => _saving = true);
     final order = await widget.ctrl.addNewService(
-      custPhone: phone,
-      custName: _nameC.text.trim(),
-      brand: _brandC.text.trim(),
-      deviceType: _typeC.text.trim(),
-      complaint: _damageC.text.trim(),
-      repairAction: _repairC.text.trim().isEmpty ? 'Pengecekan & Servis' : _repairC.text.trim(),
-      cost: totalCost,
-      warrantyDays: int.tryParse(_warrantyC.text.trim()) ?? 30,
-      paymentStatus: _paymentStatus,
-      paidAmount: _paymentStatus == 'Lunas' ? totalCost : (_paymentStatus == 'DP' ? dpVal : 0),
-      beforePhotoUrl: _photoUrl,
+      custPhone: phone, custName: _nameC.text.trim(), brand: _brandC.text.trim(), deviceType: _typeC.text.trim(),
+      complaint: _damageC.text.trim(), repairAction: repairText, cost: totalCost, warrantyDays: mainWarr,
+      paymentStatus: _paymentStatus, paidAmount: _paymentStatus == 'Lunas' ? totalCost : (_paymentStatus == 'DP' ? dpVal : 0),
+      beforePhotoUrl: _beforePhotoUrl, afterPhotoUrl: _afterPhotoUrl, branchName: _branch,
+      branchAddress: _branch == '2S Service Pusat' ? 'Jl. Contoh Alamat Toko No. 12' : 'Jl. Contoh Cabang Kedua No. 45',
+      technician: _techC.text.trim(), laborCost: _num(_laborC), customerPartsCost: _num(_partsC), discount: _num(_discC),
+      isCostConfirmed: _isCostConfirmed, paymentMethod: _paymentStatus == 'Belum Bayar' ? '-' : _paymentMethod,
+      estimatedCompletionAt: _estimatedAt, warrantyItems: warranties,
     );
-
     if (!mounted) return;
     setState(() => _saving = false);
 
-    final claimInfoText = 'No. Nota: ${order.invoiceNo}\nKode Klaim: ${order.claimCode}';
+    final claimTxt = 'No. Nota: ${order.invoiceNo}\nKode Klaim: ${order.claimCode}';
     await showDialog(
-      context: context,
-      barrierDismissible: false,
+      context: context, barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: const Text('Nota Berhasil Dibuat!'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('No. Nota  : ${order.invoiceNo}', style: const TextStyle(fontWeight: FontWeight.bold)),
-            Text('Status    : ${order.status}'),
-            Text('Pelanggan : ${order.customerName} (${order.customerPhone})'),
-            Text('Unit      : ${order.fullDeviceName}'),
-            Text('Total     : ${widget.ctrl.formatRupiah(order.totalCost)}'),
-            Text('Pembayaran: ${order.paymentStatus} (Masuk Kas Toko: ${widget.ctrl.formatRupiah(order.paidAmount)})'),
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(10), border: Border.all(color: JpColors.gold)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Kode Klaim Akun: ${order.claimCode}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: JpColors.navy)),
-                  const SizedBox(height: 3),
-                  const Text('Berikan No. Nota & Kode Klaim ini ke pelanggan agar bisa klaim akun/ganti nomor mandiri.', style: TextStyle(fontSize: 11.5, color: JpColors.navyMuted)),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: claimInfoText));
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No. Nota & Kode Klaim disalin!')));
-            },
-            icon: const Icon(Icons.copy, size: 17),
-            label: const Text('Salin Klaim'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('No. Nota  : ${order.invoiceNo}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text('Pelanggan : ${order.customerName} (${order.customerPhone})'),
+          Text('Unit      : ${order.fullDeviceName}'),
+          Text('Total     : ${widget.ctrl.formatRupiah(order.totalCost)} (${order.paymentStatus})'),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity, padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(10), border: Border.all(color: JpColors.gold)),
+            child: Text('Kode Klaim Akun: ${order.claimCode}\n(Berikan ke pelanggan untuk klaim/ganti nomor mandiri)', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: JpColors.navy)),
           ),
-          if (!isTemp && widget.onSendWa != null)
-            TextButton.icon(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await widget.onSendWa!(order);
-              },
-              icon: const Icon(Icons.chat, color: Colors.green),
-              label: const Text('Kirim WA'),
-            ),
+        ]),
+        actions: [
+          TextButton.icon(onPressed: () { Clipboard.setData(ClipboardData(text: claimTxt)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Disalin!'))); }, icon: const Icon(Icons.copy, size: 17), label: const Text('Salin Klaim')),
+          if (!isTemp && widget.onSendWa != null) TextButton.icon(onPressed: () async { Navigator.pop(ctx); await widget.onSendWa!(order); }, icon: const Icon(Icons.chat, color: Colors.green), label: const Text('Kirim WA')),
           FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Selesai')),
         ],
       ),
@@ -217,226 +175,117 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
 
   @override
   Widget build(BuildContext context) {
-    final estTotal = int.tryParse(_priceC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
-    final estDp = int.tryParse(_dpC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
-
+    final total = _calcTotal, dpVal = _num(_dpC);
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: JpColors.creamLight,
-        title: const Text('Buat Nota Servis', style: TextStyle(fontWeight: FontWeight.w800, color: JpColors.navy)),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            color: JpColors.navy,
-            child: ListTile(
-              leading: const Icon(Icons.access_time_filled, color: JpColors.gold),
-              title: const Text('Tanggal & Jam Masuk • Status: Diterima', style: TextStyle(color: Colors.white70, fontSize: 12)),
-              subtitle: Text(widget.ctrl.formatDateTime(_createdAt), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+      appBar: AppBar(backgroundColor: JpColors.creamLight, title: const Text('Buat Nota Servis Lengkap', style: TextStyle(fontWeight: FontWeight.w800, color: JpColors.navy))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Card(color: JpColors.navy, child: ListTile(leading: const Icon(Icons.access_time_filled, color: JpColors.gold), title: const Text('Tanggal & Jam Masuk • Status: Diterima', style: TextStyle(color: Colors.white70, fontSize: 12)), subtitle: Text(widget.ctrl.formatDateTime(_createdAt), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))),
+        const SizedBox(height: 10),
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Text('1. Data Pelanggan', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
+            TextButton.icon(onPressed: _activateTempAccount, icon: const Icon(Icons.person_off_outlined, size: 17), label: const Text('Lupa / Tanpa No. HP', style: TextStyle(fontSize: 12))),
+          ]),
+          TextField(
+            controller: _phoneC, keyboardType: TextInputType.phone, readOnly: _isTempMode, onSubmitted: _lookupCustomer,
+            decoration: InputDecoration(
+              labelText: _isTempMode ? 'ID Sementara (Otomatis)' : 'No. HP / WhatsApp Pelanggan', border: const OutlineInputBorder(),
+              suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (_isTempMode) IconButton(onPressed: () => setState(() { _isTempMode = false; _phoneC.clear(); }), icon: const Icon(Icons.close, color: Colors.red))
+                else IconButton(onPressed: _searching ? null : () => _lookupCustomer(_phoneC.text), icon: _searching ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.search)),
+                IconButton(onPressed: _scanQrCustomer, icon: const Icon(Icons.qr_code_scanner, color: JpColors.orange)),
+              ]),
             ),
           ),
-          const SizedBox(height: 12),
-
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('1. Data Pelanggan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: JpColors.navy)),
-                      TextButton.icon(
-                        onPressed: _activateTempAccount,
-                        icon: const Icon(Icons.person_off_outlined, size: 17),
-                        label: const Text('Lupa / Tanpa No. HP', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: _phoneC,
-                    keyboardType: TextInputType.phone,
-                    readOnly: _isTempMode,
-                    onSubmitted: _lookupCustomer,
-                    decoration: InputDecoration(
-                      labelText: _isTempMode ? 'ID Sementara (Otomatis)' : 'No. HP / WhatsApp Pelanggan',
-                      hintText: '0812... atau 628...',
-                      border: const OutlineInputBorder(),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_isTempMode)
-                            IconButton(
-                              tooltip: 'Kembali isi No. HP',
-                              onPressed: () => setState(() {
-                                _isTempMode = false;
-                                _phoneC.clear();
-                              }),
-                              icon: const Icon(Icons.close, color: Colors.red),
-                            )
-                          else
-                            IconButton(
-                              tooltip: 'Cari No. HP',
-                              onPressed: _searching ? null : () => _lookupCustomer(_phoneC.text),
-                              icon: _searching ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.search),
-                            ),
-                          IconButton(
-                            tooltip: 'Scan QR Pelanggan',
-                            onPressed: _scanQrCustomer,
-                            icon: const Icon(Icons.qr_code_scanner, color: JpColors.orange),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (_isTempMode)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
-                      child: const Text('🆕 Mode Tanpa No. HP: Akun sementara dibuatkan otomatis. Pelanggan klaim nanti pakai No. Nota & Kode Klaim.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: JpColors.navy)),
-                    )
-                  else if (_searched && _foundMember != null)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.green.withValues(alpha: 0.4))),
-                      child: Row(
-                        children: [
-                          CircleAvatar(radius: 22, backgroundImage: _foundMember!.photoUrl.isNotEmpty ? NetworkImage(_foundMember!.photoUrl) : null, child: _foundMember!.photoUrl.isEmpty ? const Icon(Icons.person) : null),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('✅ Pelanggan Terdaftar (Terisi Otomatis)', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 12)),
-                                Text('Tier: ${_foundMember!.tier} • Poin: ${_foundMember!.points} pts', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                                Text('Referral: ${_foundMember!.referralCode}', style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (_searched && _foundMember == null)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.withValues(alpha: 0.5))),
-                      child: const Text('🆕 Pelanggan Baru: Otomatis didaftarkan. Password diatur pelanggan via Lupa Password (Reverse OTP).', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: JpColors.navy)),
-                    ),
-                  TextField(controller: _nameC, decoration: const InputDecoration(labelText: 'Nama Pelanggan', border: OutlineInputBorder())),
-                ],
-              ),
-            ),
+          const SizedBox(height: 8),
+          if (_searched && _foundMember != null)
+            Text('✅ Terdaftar: ${_foundMember!.tier} • ${_foundMember!.points} Poin', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 12))
+          else if (_searched)
+            const Text('🆕 Pelanggan baru otomatis didaftarkan.', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 12)),
+          const SizedBox(height: 8),
+          TextField(controller: _nameC, decoration: const InputDecoration(labelText: 'Nama Pelanggan', border: OutlineInputBorder())),
+        ]))),
+        const SizedBox(height: 10),
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('2. Perangkat, Cabang & Teknisi', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: _branch, decoration: const InputDecoration(labelText: 'Cabang Tempat Service', border: OutlineInputBorder()), items: ['2S Service Pusat', '2S Service Cabang 2'].map((b) => DropdownMenuItem(value: b, child: Text(b))).toList(), onChanged: (v) => setState(() => _branch = v ?? '2S Service Pusat')),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: TextField(controller: _techC, decoration: const InputDecoration(labelText: 'Teknisi (opsional)', border: OutlineInputBorder()))),
+            const SizedBox(width: 8),
+            Expanded(child: DropdownButtonFormField<int>(
+              value: 3, decoration: const InputDecoration(labelText: 'Estimasi Selesai', border: OutlineInputBorder()),
+              items: const [DropdownMenuItem(value: 3, child: Text('+3 Jam')), DropdownMenuItem(value: 24, child: Text('Besok (1 Hr)')), DropdownMenuItem(value: 72, child: Text('+3 Hari'))],
+              onChanged: (h) => setState(() => _estimatedAt = _createdAt.add(Duration(hours: h ?? 3))),
+            )),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, children: _quickBrands.map((b) => ActionChip(label: Text(b, style: const TextStyle(fontSize: 11.5)), onPressed: () => setState(() => _brandC.text = b))).toList()),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(child: TextField(controller: _brandC, decoration: const InputDecoration(labelText: 'Merek', border: OutlineInputBorder()))),
+            const SizedBox(width: 8),
+            Expanded(child: TextField(controller: _typeC, decoration: const InputDecoration(labelText: 'Type HP', border: OutlineInputBorder()))),
+          ]),
+          const SizedBox(height: 8),
+          TextField(controller: _damageC, maxLines: 2, decoration: const InputDecoration(labelText: 'Kerusakan / Keluhan', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: _repairC, maxLines: 2, decoration: const InputDecoration(labelText: 'Tindakan Perbaikan / Sparepart', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: _uploadingBefore ? null : () => _uploadPhoto(isBefore: true), icon: Icon(_beforePhotoUrl.isEmpty ? Icons.camera_alt : Icons.check_circle, color: _beforePhotoUrl.isEmpty ? null : Colors.green), label: Text(_uploadingBefore ? 'Upload...' : (_beforePhotoUrl.isEmpty ? 'Foto Before' : 'Before OK')))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(onPressed: _uploadingAfter ? null : () => _uploadPhoto(isBefore: false), icon: Icon(_afterPhotoUrl.isEmpty ? Icons.camera_alt : Icons.check_circle, color: _afterPhotoUrl.isEmpty ? null : Colors.green), label: Text(_uploadingAfter ? 'Upload...' : (_afterPhotoUrl.isEmpty ? 'Foto After' : 'After OK')))),
+          ]),
+        ]))),
+        const SizedBox(height: 10),
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('3. Rincian Biaya, Garansi & Pembayaran', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: TextField(controller: _partsC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Harga Sparepart', border: OutlineInputBorder()))),
+            const SizedBox(width: 8),
+            Expanded(child: TextField(controller: _laborC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Biaya Jasa', border: OutlineInputBorder()))),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: TextField(controller: _discC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Diskon (Rp)', border: OutlineInputBorder()))),
+            const SizedBox(width: 8),
+            SizedBox(width: 110, child: TextField(controller: _warrantyC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Garansi (Hr)', border: OutlineInputBorder()))),
+          ]),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, children: [..._quickWarranties.map((w) => ActionChip(label: Text('$w Hr', style: const TextStyle(fontSize: 11)), onPressed: () => setState(() => _warrantyC.text = w))), ActionChip(avatar: const Icon(Icons.add, size: 15), label: const Text('Multi-Garansi', style: TextStyle(fontSize: 11)), onPressed: _addExtraWarrantyDialog)]),
+          if (_extraWarranties.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            ..._extraWarranties.map((w) => Chip(label: Text('${w.componentName}: ${w.durationDays} Hr'), onDeleted: () => setState(() => _extraWarranties.remove(w)))),
+          ],
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Biaya Sudah Dikonfirmasi (Final)', style: TextStyle(fontSize: 13)), value: _isCostConfirmed, onChanged: (v) => setState(() => _isCostConfirmed = v)),
+          Text('Total Biaya: ${widget.ctrl.formatRupiah(total)}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: JpColors.navy)),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(segments: const [ButtonSegment(value: 'Lunas', label: Text('Lunas')), ButtonSegment(value: 'DP', label: Text('DP')), ButtonSegment(value: 'Belum Bayar', label: Text('Belum'))], selected: {_paymentStatus}, onSelectionChanged: (v) => setState(() => _paymentStatus = v.first)),
+          if (_paymentStatus == 'DP') ...[
+            const SizedBox(height: 8),
+            TextField(controller: _dpC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Nominal DP (Rp)', border: OutlineInputBorder())),
+            Text('Sisa: ${widget.ctrl.formatRupiah((total - dpVal) < 0 ? 0 : (total - dpVal))}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+          ],
+          if (_paymentStatus != 'Belum Bayar') ...[
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(value: _paymentMethod, decoration: const InputDecoration(labelText: 'Metode Pembayaran', border: OutlineInputBorder()), items: ['Cash / Tunai', 'Transfer SeaBank', 'Transfer Bank', 'QRIS'].map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(), onChanged: (v) => setState(() => _paymentMethod = v ?? 'Cash / Tunai')),
+          ],
+        ]))),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 50,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white),
+            onPressed: _saving || _uploadingBefore || _uploadingAfter ? null : _saveNota,
+            icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Icon(Icons.save),
+            label: Text(_saving ? 'Menyimpan...' : 'Simpan & Buat Nota', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           ),
-          const SizedBox(height: 12),
-
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('2. Detail Perangkat & Foto Before', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: JpColors.navy)),
-                  const SizedBox(height: 10),
-                  Wrap(spacing: 6, runSpacing: 4, children: _quickBrands.map((b) => ActionChip(label: Text(b, style: const TextStyle(fontSize: 12)), onPressed: () => setState(() => _brandC.text = b))).toList()),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(child: TextField(controller: _brandC, decoration: const InputDecoration(labelText: 'Merek (Samsung, iPhone...)', border: OutlineInputBorder()))),
-                      const SizedBox(width: 8),
-                      Expanded(child: TextField(controller: _typeC, decoration: const InputDecoration(labelText: 'Type (A54, 13 Pro...)', border: OutlineInputBorder()))),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(controller: _damageC, maxLines: 2, decoration: const InputDecoration(labelText: 'Kerusakan / Keluhan', border: OutlineInputBorder())),
-                  const SizedBox(height: 10),
-                  TextField(controller: _repairC, maxLines: 2, decoration: const InputDecoration(labelText: 'Perbaikan / Sparepart', border: OutlineInputBorder())),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(child: TextField(controller: _priceC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Harga Estimasi / Fix (Rp)', border: OutlineInputBorder()))),
-                      const SizedBox(width: 8),
-                      SizedBox(width: 115, child: TextField(controller: _warrantyC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Garansi (Hari)', border: OutlineInputBorder()))),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(spacing: 6, children: _quickWarranties.map((w) => ActionChip(label: Text('$w Hr', style: const TextStyle(fontSize: 11.5)), onPressed: () => setState(() => _warrantyC.text = w))).toList()),
-                  const SizedBox(height: 10),
-                  if (_photoUrl.isNotEmpty) ...[
-                    ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(_photoUrl, height: 130, width: double.infinity, fit: BoxFit.cover)),
-                    const SizedBox(height: 8),
-                  ],
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _uploadingPhoto ? null : _uploadDevicePhoto,
-                      icon: _uploadingPhoto ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.camera_alt),
-                      label: Text(_photoUrl.isEmpty ? 'Upload Foto HP Before (Cloudinary)' : 'Ganti Foto Before'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('3. Status Pembayaran (Otomatis Kas Toko)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: JpColors.navy)),
-                  const SizedBox(height: 10),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'Lunas', label: Text('Lunas')),
-                      ButtonSegment(value: 'DP', label: Text('DP')),
-                      ButtonSegment(value: 'Belum Bayar', label: Text('Belum Bayar')),
-                    ],
-                    selected: {_paymentStatus},
-                    onSelectionChanged: (v) => setState(() => _paymentStatus = v.first),
-                  ),
-                  if (_paymentStatus == 'DP') ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _dpC,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(labelText: 'Nominal DP Dibayar (Rp)', border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Masuk Kas Toko: ${widget.ctrl.formatRupiah(estDp)} • Sisa: ${widget.ctrl.formatRupiah((estTotal - estDp) < 0 ? 0 : (estTotal - estDp))}',
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF1E56A0)),
-                    ),
-                  ] else if (_paymentStatus == 'Lunas') ...[
-                    const SizedBox(height: 8),
-                    Text('Uang masuk Kas Toko saat ini: ${widget.ctrl.formatRupiah(estTotal)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.green)),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 50,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white),
-              onPressed: _saving || _uploadingPhoto ? null : _saveNota,
-              icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Icon(Icons.save),
-              label: Text(_saving ? 'Menyimpan Nota...' : 'Simpan & Buat Nota', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-          ),
-          const SizedBox(height: 30),
-        ],
-      ),
+        ),
+        const SizedBox(height: 24),
+      ]),
     );
   }
 }
