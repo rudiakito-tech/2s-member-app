@@ -590,9 +590,7 @@ class AppDataController extends ChangeNotifier {
       }
     }
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final rnd = Random(), claimCode = List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join();
-    final finalPaid = paymentStatus == 'Lunas' ? cost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount);
-    final now = DateTime.now(), inv = '2S-INV-${now.millisecondsSinceEpoch.toString().substring(7)}', fullDevice = '$brand $deviceType'.trim();
+    final rnd = Random(), claimCode = List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join(), finalPaid = paymentStatus == 'Lunas' ? cost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount), now = DateTime.now(), inv = '2S-INV-${now.millisecondsSinceEpoch.toString().substring(7)}', fullDevice = '$brand $deviceType'.trim();
     final wSerialized = warrantyItems.map((w) => {'componentName': w.componentName, 'durationDays': w.durationDays, 'terms': w.terms}).toList();
     final initialHistory = [{'title': 'Service Diterima', 'timestamp': Timestamp.fromDate(now), 'note': 'Unit diterima di $branchName', 'isDone': true, 'isActive': true}];
 
@@ -615,19 +613,36 @@ class AppDataController extends ChangeNotifier {
     );
   }
 
-  Future<void> updateServiceProgress(ServiceOrder s, {required String status, required String complaint, required String repairAction, required int totalCost, required int warrantyDays, required String paymentStatus, required int paidAmount, required String beforePhotoUrl, required String afterPhotoUrl, required int sparepartCost, required String sparepartSource, required String sparepartNote, required String techNote}) async {
+  Future<void> updateServiceProgress(
+    ServiceOrder s, {
+    required String status, required String complaint, required String repairAction, required int totalCost, required int warrantyDays,
+    required String paymentStatus, required int paidAmount, required String beforePhotoUrl, required String afterPhotoUrl,
+    required int sparepartCost, required String sparepartSource, required String sparepartNote, required String techNote,
+    String? technician, int? laborCost, int? customerPartsCost, int? discount, bool? isCostConfirmed,
+    String? paymentMethod, DateTime? estimatedCompletionAt, List<WarrantyPartItem>? warrantyItems,
+  }) async {
     final normalizedPaid = paymentStatus == 'Lunas' ? totalCost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount);
     final now = DateTime.now();
     final updatedHist = s.statusHistory.map((h) => {'title': h.title, 'timestamp': h.timestamp != null ? Timestamp.fromDate(h.timestamp!) : null, 'note': h.note, 'isDone': true, 'isActive': false}).toList();
     if (s.status != status || updatedHist.isEmpty) {
       updatedHist.add({'title': status, 'timestamp': Timestamp.fromDate(now), 'note': techNote.trim().isNotEmpty ? techNote.trim() : 'Status diperbarui ke $status', 'isDone': status == 'Selesai' || status == 'Diambil', 'isActive': true});
     }
-    await _db.collection('services').doc(s.id).update({
-      'status': status, 'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'totalCost': totalCost, 'isCostConfirmed': totalCost > 0, 'warrantyDays': warrantyDays,
+    final payload = <String, dynamic>{
+      'status': status, 'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'totalCost': totalCost, 'warrantyDays': warrantyDays,
       'paymentStatus': paymentStatus, 'paidAmount': normalizedPaid, 'beforePhotoUrl': beforePhotoUrl, 'photoUrl': beforePhotoUrl, 'afterPhotoUrl': afterPhotoUrl,
       'sparepartCost': sparepartCost, 'sparepartSource': sparepartSource, 'sparepartNote': sparepartNote.trim(), 'techNote': techNote.trim(),
-      'statusHistory': updatedHist, if (status == 'Selesai' || status == 'Diambil') 'completedAt': Timestamp.fromDate(now),
-    });
+      'statusHistory': updatedHist,
+      if (technician != null) 'technician': technician.trim(),
+      if (laborCost != null) 'laborCost': laborCost,
+      if (customerPartsCost != null) 'customerPartsCost': customerPartsCost,
+      if (discount != null) 'discount': discount,
+      if (isCostConfirmed != null) 'isCostConfirmed': isCostConfirmed else 'isCostConfirmed': totalCost > 0,
+      if (paymentMethod != null) 'paymentMethod': paymentStatus == 'Belum Bayar' ? '-' : paymentMethod,
+      if (estimatedCompletionAt != null) 'estimatedCompletionAt': Timestamp.fromDate(estimatedCompletionAt),
+      if (warrantyItems != null) 'warrantyItems': warrantyItems.map((w) => {'componentName': w.componentName, 'durationDays': w.durationDays, 'terms': w.terms}).toList(),
+      if (status == 'Selesai' || status == 'Diambil') 'completedAt': Timestamp.fromDate(now),
+    };
+    await _db.collection('services').doc(s.id).update(payload);
     if ((status == 'Selesai' || status == 'Diambil') && !s.pointsAwarded && s.customerPhone.isNotEmpty) {
       await _db.collection('services').doc(s.id).update({'pointsAwarded': true});
       await _db.collection('users').doc(s.customerPhone).set({'points': FieldValue.increment(50)}, SetOptions(merge: true));
