@@ -11,9 +11,10 @@ import 'data_store.dart';
 import 'menu_layanan_page.dart';
 import 'promo_page.dart';
 import 'qr_member_widgets.dart';
+import 'service_detail_page.dart';
+import 'service_history_page.dart';
 import 'service_progress_page.dart';
 import 'splash_admin_page.dart';
-import 'service_history_page.dart';
 
 // ============================================================================
 // PUSAT WARNA & BENTUK (GANTI WARNA UTAMA APLIKASI DI SINI KAPAN SAJA)
@@ -49,14 +50,15 @@ class MainDashboardShell extends StatefulWidget {
 class _MainDashboardShellState extends State<MainDashboardShell> {
   int _navIndex = 0;
   String _selectedCategory = 'Semua';
-  String _searchQuery = '';
+  String _searchQuery = '', _storeQuery = '';
   double _spinTurns = 0;
   bool _uploadingAvatar = false, _emailSent = false;
-  final _searchC = TextEditingController(), _emailC = TextEditingController(), _emailPassC = TextEditingController();
+  final _searchC = TextEditingController(), _storeSearchC = TextEditingController(), _emailC = TextEditingController(), _emailPassC = TextEditingController();
 
   @override
   void dispose() {
     _searchC.dispose();
+    _storeSearchC.dispose();
     _emailC.dispose();
     _emailPassC.dispose();
     super.dispose();
@@ -110,7 +112,14 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     }
   }
 
-  void _openProgress(ServiceOrder s) => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: widget.ctrl, order: s, isAdmin: widget.ctrl.isAdminMode)));
+  void _openProgress(ServiceOrder s) => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => widget.ctrl.isAdminMode && widget.ctrl.canUseAdmin
+              ? ServiceProgressPage(ctrl: widget.ctrl, order: s, isAdmin: true)
+              : ServiceDetailPage(ctrl: widget.ctrl, order: s),
+        ),
+      );
 
   Future<void> _openHelpAndComplaintsWa() async {
     final u = widget.ctrl.currentUser;
@@ -126,8 +135,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       return;
     }
     if (id == 'service') {
-  Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: widget.ctrl)));
-  return;
+      Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: widget.ctrl)));
+      return;
     }
     if (id == 'checkin_misi') return setState(() => _navIndex = 2);
     if (id == 'lokasi') {
@@ -184,7 +193,13 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     final ctrl = widget.ctrl;
     final u = ctrl.currentUser;
     final visible = ctrl.isGuest ? <ServiceOrder>[] : (ctrl.isAdminMode ? ctrl.services : ctrl.services.where((s) => s.customerPhone == u!.phone).toList());
-    final filtered = _searchQuery.isEmpty ? visible : visible.where((s) => s.fullDeviceName.toLowerCase().contains(_searchQuery) || s.invoiceNo.toLowerCase().contains(_searchQuery) || s.customerName.toLowerCase().contains(_searchQuery)).toList();
+    final filteredServices = _searchQuery.isEmpty
+        ? visible
+        : visible.where((s) => s.id.toLowerCase().contains(_searchQuery) || s.fullDeviceName.toLowerCase().contains(_searchQuery) || s.invoiceNo.toLowerCase().contains(_searchQuery) || s.customerName.toLowerCase().contains(_searchQuery) || s.customerPhone.toLowerCase().contains(_searchQuery) || s.replacedPart.toLowerCase().contains(_searchQuery)).toList();
+
+    final matchingProds = _searchQuery.isEmpty
+        ? ctrl.products.take(2).toList()
+        : ctrl.products.where((p) => p.name.toLowerCase().contains(_searchQuery) || p.category.toLowerCase().contains(_searchQuery)).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
@@ -209,19 +224,30 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         const SizedBox(height: 14),
         Container(
           height: 46, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: _cardDeco(r: DashTheme.pillRadius),
-          child: TextField(controller: _searchC, onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()), decoration: const InputDecoration(border: InputBorder.none, icon: Icon(Icons.search, color: DashTheme.primary), hintText: 'Cari no. nota, tipe HP, atau nama...', hintStyle: TextStyle(color: DashTheme.textMuted, fontSize: 13))),
+          child: TextField(
+            controller: _searchC,
+            onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              icon: const Icon(Icons.search, color: DashTheme.primary),
+              hintText: 'Cari servis, no. nota, produk, atau HP...',
+              hintStyle: const TextStyle(color: DashTheme.textMuted, fontSize: 13),
+              suffixIcon: _searchQuery.isNotEmpty ? IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }) : null,
+            ),
+          ),
         ),
         const SizedBox(height: 16),
 
-        HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted, onNavigateInternal: _handleMenuTap),
-        const SizedBox(height: 18),
+        if (_searchQuery.isEmpty) ...[
+          HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted, onNavigateInternal: _handleMenuTap),
+          const SizedBox(height: 18),
+          _sectionHeader('Menu Layanan', onSeeAll: () => _handleMenuTap('lainnya')),
+          const SizedBox(height: 12),
+          ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
+          const SizedBox(height: 16),
+        ],
 
-        _sectionHeader('Menu Layanan', onSeeAll: () => _handleMenuTap('lainnya')),
-        const SizedBox(height: 12),
-        ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
-        const SizedBox(height: 16),
-
-        if (ctrl.isAdminMode && ctrl.canUseAdmin) ...[
+        if (ctrl.isAdminMode && ctrl.canUseAdmin && _searchQuery.isEmpty) ...[
           Container(
             padding: const EdgeInsets.all(14),
             decoration: _cardDeco(color: Colors.amber.withValues(alpha: 0.14), border: Colors.amber.withValues(alpha: 0.5)),
@@ -237,9 +263,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           const SizedBox(height: 16),
         ],
 
-        Text(ctrl.isGuest ? 'Gabung Member 2S' : 'Servis & Nota Saya', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+        Text(ctrl.isGuest ? 'Gabung Member 2S' : (_searchQuery.isNotEmpty ? 'Hasil Pencarian Servis (${filteredServices.length})' : 'Servis & Nota Saya'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
         const SizedBox(height: 10),
-        if (ctrl.isGuest)
+        if (ctrl.isGuest && _searchQuery.isEmpty)
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(color: DashTheme.primary, borderRadius: BorderRadius.circular(20)),
@@ -255,19 +281,20 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               ]),
             ]),
           )
-        else if (filtered.isEmpty)
-          Container(padding: const EdgeInsets.all(16), decoration: _cardDeco(), child: const Text('Belum ada transaksi servis untuk nomor WA Anda.', style: TextStyle(color: DashTheme.textMuted)))
+        else if (filteredServices.isEmpty)
+          Container(padding: const EdgeInsets.all(16), decoration: _cardDeco(), child: Text(_searchQuery.isEmpty ? 'Belum ada transaksi servis untuk nomor WA Anda.' : 'Tidak ada servis yang cocok dengan "$_searchQuery".', style: const TextStyle(color: DashTheme.textMuted)))
         else ...[
-          _featuredServiceCard(filtered.first),
-          if (filtered.length > 1) ...[const SizedBox(height: 12), ...filtered.skip(1).map(_miniServiceCard)],
+          _featuredServiceCard(filteredServices.first),
+          if (filteredServices.length > 1) ...[const SizedBox(height: 12), ...filteredServices.skip(1).map(_miniServiceCard)],
         ],
-        if (ctrl.products.isNotEmpty) ...[
+
+        if (matchingProds.isNotEmpty) ...[
           const SizedBox(height: 20),
-          _sectionHeader('Produk Unggulan Store', onSeeAll: () => setState(() { _selectedCategory = 'Semua'; _navIndex = 1; })),
+          _sectionHeader(_searchQuery.isNotEmpty ? 'Hasil Pencarian Store (${matchingProds.length})' : 'Produk Unggulan Store', onSeeAll: () => setState(() { _selectedCategory = 'Semua'; _navIndex = 1; })),
           const SizedBox(height: 10),
-          Row(children: ctrl.products.take(2).map((p) => Expanded(
+          Row(children: matchingProds.take(2).map((p) => Expanded(
             child: Padding(
-              padding: EdgeInsets.only(right: p == ctrl.products.first ? 6 : 0, left: p == ctrl.products.first ? 0 : 6),
+              padding: EdgeInsets.only(right: p == matchingProds.first ? 6 : 0, left: p == matchingProds.first ? 0 : 6),
               child: GestureDetector(
                 onTap: () => ctrl.isGuest ? _promptLogin('membeli produk Store') : _showCheckoutDialog(p),
                 child: Container(
@@ -289,6 +316,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
 
   Widget _featuredServiceCard(ServiceOrder s) {
     final ctrl = widget.ctrl;
+    final isDone = s.status.toLowerCase() == 'selesai' || s.status.toLowerCase() == 'diambil';
+    final isCancelled = s.status.toLowerCase() == 'dibatalkan';
+    final wEnd = (s.completedAt ?? s.createdAt).add(Duration(days: s.warrantyDays));
     return GestureDetector(
       onTap: () => _openProgress(s),
       child: Container(
@@ -300,7 +330,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s.fullDeviceName, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800)),
-              Text('${s.invoiceNo} • ${s.status} • ${s.paymentStatus}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              Text('${s.id} • ${s.status} • ${s.paymentStatus}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
             ])),
             const Icon(Icons.chevron_right, color: Colors.white),
           ]),
@@ -310,9 +340,13 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
             decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Text(ctrl.formatRupiah(s.totalCost), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-              Text('Garansi ${s.remainingWarrantyDays}/${s.warrantyDays} Hr', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+              Text(s.warrantyDays > 0 && !isCancelled ? 'Garansi ${s.warrantyDays} Hari' : 'Non-Garansi', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
             ]),
           ),
+          if (s.warrantyDays > 0 && !isCancelled) ...[
+            const SizedBox(height: 8),
+            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)), child: WarrantyCountdownBadge(endDate: wEnd, isServiceDone: isDone, compact: true)),
+          ],
           if (ctrl.isAdminMode) ...[
             const SizedBox(height: 8),
             Wrap(spacing: 6, children: [
@@ -331,10 +365,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           contentPadding: EdgeInsets.zero, onTap: () => _openProgress(s),
           leading: const CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Icon(Icons.build_circle, color: DashTheme.primary)),
           title: Text('${s.fullDeviceName} (${s.status})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-          subtitle: Text('${s.invoiceNo} • ${widget.ctrl.formatRupiah(s.totalCost)} • ${s.paymentStatus}', style: const TextStyle(fontSize: 12, color: DashTheme.textMuted)),
-          trailing: (s.status == 'Selesai' || s.status == 'Diambil') && s.remainingWarrantyDays > 0 && !s.warrantyClaimed && !widget.ctrl.isAdminMode
-              ? TextButton(onPressed: () => widget.ctrl.claimWarranty(s), child: const Text('Garansi'))
-              : const Icon(Icons.chevron_right, color: DashTheme.textMuted),
+          subtitle: Text('${s.id} • ${widget.ctrl.formatRupiah(s.totalCost)} • ${s.paymentStatus}', style: const TextStyle(fontSize: 12, color: DashTheme.textMuted)),
+          trailing: const Icon(Icons.chevron_right, color: DashTheme.textMuted),
         ),
       );
 
@@ -350,7 +382,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       {'label': 'Misi', 'icon': Icons.flag_outlined, 'color': Colors.amber},
       {'label': 'Game', 'icon': Icons.casino_outlined, 'color': Colors.red},
     ];
-    final filteredProds = _selectedCategory == 'Semua' ? ctrl.products : ctrl.products.where((p) => p.category.toLowerCase() == _selectedCategory.toLowerCase()).toList();
+    final byCat = _selectedCategory == 'Semua' ? ctrl.products : ctrl.products.where((p) => p.category.toLowerCase() == _selectedCategory.toLowerCase()).toList();
+    final filteredProds = _storeQuery.isEmpty ? byCat : byCat.where((p) => p.name.toLowerCase().contains(_storeQuery) || p.category.toLowerCase().contains(_storeQuery)).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -363,6 +396,22 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               IconButton(tooltip: 'Buat Voucher', onPressed: _showAddVoucherDialog, icon: const Icon(Icons.confirmation_number, color: Colors.orange)),
             ]),
         ]),
+        const SizedBox(height: 10),
+        // SEARCH BAR REAL-TIME STORE
+        Container(
+          height: 44, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: _cardDeco(r: DashTheme.pillRadius),
+          child: TextField(
+            controller: _storeSearchC,
+            onChanged: (v) => setState(() => _storeQuery = v.trim().toLowerCase()),
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              icon: const Icon(Icons.search, color: DashTheme.primary, size: 20),
+              hintText: 'Cari produk, aksesoris, atau voucher...',
+              hintStyle: const TextStyle(color: DashTheme.textMuted, fontSize: 13),
+              suffixIcon: _storeQuery.isNotEmpty ? IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _storeSearchC.clear(); setState(() => _storeQuery = ''); }) : null,
+            ),
+          ),
+        ),
         const SizedBox(height: 12),
         GridView.builder(
           shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: cats.length,
@@ -389,25 +438,28 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           const Text('Voucher Promo Aktif', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
           const SizedBox(height: 10),
           if (ctrl.extraStoreDiscount > 0) Card(color: Colors.amber.withValues(alpha: 0.2), child: ListTile(leading: const Icon(Icons.local_offer, color: Colors.orange), title: Text('Hadiah Spin Aktif: -${ctrl.formatRupiah(ctrl.extraStoreDiscount)}'))),
-          ...ctrl.vouchers.where((v) => v.isActive).map((v) => Card(child: ListTile(leading: const Icon(Icons.confirmation_number, color: DashTheme.primary), title: Text(v.code, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Potongan ${ctrl.formatRupiah(v.discountAmount)} • Min. ${ctrl.formatRupiah(v.minSpend)}')))),
+          ...ctrl.vouchers.where((v) => v.isActive && (_storeQuery.isEmpty || v.code.toLowerCase().contains(_storeQuery))).map((v) => Card(child: ListTile(leading: const Icon(Icons.confirmation_number, color: DashTheme.primary), title: Text(v.code, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Potongan ${ctrl.formatRupiah(v.discountAmount)} • Min. ${ctrl.formatRupiah(v.minSpend)}')))),
         ] else ...[
-          Text('Katalog $_selectedCategory', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+          Text('Katalog $_selectedCategory (${filteredProds.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
           const SizedBox(height: 10),
-          ...filteredProds.map((p) => Container(
-                margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(12), decoration: _cardDeco(),
-                child: Row(children: [
-                  Container(width: 60, height: 60, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(14)), child: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(p.photoUrl, fit: BoxFit.cover)) : const Icon(Icons.shopping_bag, color: DashTheme.primary, size: 28)),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: DashTheme.textDark)),
-                    Text('${p.category} • Diskon ${p.discountPercent}% • Stok ${p.stock}', style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
-                    Text(ctrl.formatRupiah(p.finalPrice), style: const TextStyle(fontSize: 13.5, color: DashTheme.primary, fontWeight: FontWeight.w800)),
-                  ])),
-                  ctrl.isAdminMode
-                      ? IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => ctrl.deleteProduct(p.id))
-                      : FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: p.stock <= 0 ? null : () => ctrl.isGuest ? _promptLogin('membeli produk') : _showCheckoutDialog(p), child: Text(p.stock <= 0 ? 'Habis' : 'Beli')),
-                ]),
-              )),
+          if (filteredProds.isEmpty)
+            Container(padding: const EdgeInsets.all(16), decoration: _cardDeco(), child: const Text('Produk tidak ditemukan.', style: TextStyle(color: DashTheme.textMuted)))
+          else
+            ...filteredProds.map((p) => Container(
+                  margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(12), decoration: _cardDeco(),
+                  child: Row(children: [
+                    Container(width: 60, height: 60, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(14)), child: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(p.photoUrl, fit: BoxFit.cover)) : const Icon(Icons.shopping_bag, color: DashTheme.primary, size: 28)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: DashTheme.textDark)),
+                      Text('${p.category} • Diskon ${p.discountPercent}% • Stok ${p.stock}', style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
+                      Text(ctrl.formatRupiah(p.finalPrice), style: const TextStyle(fontSize: 13.5, color: DashTheme.primary, fontWeight: FontWeight.w800)),
+                    ])),
+                    ctrl.isAdminMode
+                        ? IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => ctrl.deleteProduct(p.id))
+                        : FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: p.stock <= 0 ? null : () => ctrl.isGuest ? _promptLogin('membeli produk') : _showCheckoutDialog(p), child: Text(p.stock <= 0 ? 'Habis' : 'Beli')),
+                  ]),
+                )),
           if (!ctrl.isGuest && ctrl.storeOrders.isNotEmpty) ...[
             const SizedBox(height: 14),
             Text(ctrl.isAdminMode ? 'Pesanan Masuk (Kasir)' : 'Pesanan Saya', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
@@ -505,7 +557,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         const SizedBox(height: 12),
         if (ctrl.isGuest) const Text('Silakan login untuk melihat timeline servis & riwayat poin Anda.', style: TextStyle(color: DashTheme.textMuted))
         else ...[
-          ...ctrl.services.where((s) => ctrl.isAdminMode || s.customerPhone == u!.phone).take(5).map((s) => _timelineRow(ctrl.formatDateTime(s.createdAt).split('•').first.trim(), s.fullDeviceName, '${s.invoiceNo} • ${s.status}', s.complaint, true, () => _openProgress(s))),
+          ...ctrl.services.where((s) => ctrl.isAdminMode || s.customerPhone == u!.phone).take(5).map((s) => _timelineRow(ctrl.formatDateTime(s.createdAt).split('•').first.trim(), s.fullDeviceName, '${s.id} • ${s.status}', s.complaint, true, () => _openProgress(s))),
           ...ctrl.pointHistories.take(8).map((h) => _timelineRow(ctrl.formatDateTime(h.date).split('•').first.trim(), h.title, '${h.amount >= 0 ? "+" : ""}${h.amount} Poin', 'Riwayat Poin 2S', false, null)),
         ],
       ],
