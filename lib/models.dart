@@ -14,6 +14,8 @@ class SplashConfig {
 class PromoBannerItem {
   final String id, title, subtitle, description, tag, imageUrl, terms, validUntil, actionType, actionLabel, actionTarget;
   final bool isActive;
+  final int sortOrder;
+  final DateTime? startAt, endAt;
   final DateTime createdAt;
 
   PromoBannerItem({
@@ -29,8 +31,22 @@ class PromoBannerItem {
     this.actionLabel = '',
     this.actionTarget = '',
     this.isActive = true,
+    this.sortOrder = 0,
+    this.startAt,
+    this.endAt,
     required this.createdAt,
   });
+
+  String get targetType => actionType;
+  String get targetId => actionTarget;
+
+  bool get isCurrentlyScheduled {
+    if (!isActive) return false;
+    final now = DateTime.now();
+    if (startAt != null && now.isBefore(startAt!)) return false;
+    if (endAt != null && now.isAfter(endAt!)) return false;
+    return true;
+  }
 }
 
 class MemberUser {
