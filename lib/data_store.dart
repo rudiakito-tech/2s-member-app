@@ -78,7 +78,6 @@ class AppDataController extends ChangeNotifier {
 
   String buildWaOtpMessage(String code) => '*Konfirmasi Akun 2S Member*\n\nPesan ini digunakan untuk mengonfirmasi kepemilikan nomor WhatsApp akun Anda. Setelah mengirim pesan ini, silakan buka kembali aplikasi *2S Member*.\n\nKode Verifikasi: *$code*';
 
-  // FILTER REALTIME PELANGGAN BERDASARKAN AWALAN MAUPUN BAGIAN AKHIR NO. HP
   List<MemberUser> searchCustomersRealtime(String rawQuery) {
     final q = rawQuery.trim().toLowerCase();
     if (q.isEmpty) return [];
@@ -86,9 +85,7 @@ class AppDataController extends ChangeNotifier {
     final altDigits = digits.startsWith('0') && digits.length > 1 ? '62${digits.substring(1)}' : digits;
     return allCustomers.where((m) {
       if (m.id.startsWith('TEMP-')) return false;
-      if (digits.isNotEmpty) {
-        if (m.phone.contains(digits) || m.phone.contains(altDigits)) return true;
-      }
+      if (digits.isNotEmpty && (m.phone.contains(digits) || m.phone.contains(altDigits))) return true;
       return m.name.toLowerCase().contains(q);
     }).take(8).toList();
   }
@@ -173,16 +170,18 @@ class AppDataController extends ChangeNotifier {
         _seededPromos = true;
         final batch = _db.batch();
         batch.set(_db.collection('promos').doc(), {
-          'title': 'Promo Ganti LCD & Baterai', 'subtitle': 'Bonus +100 Poin & Gratis Tempered Glass',
+          'title': 'Promo Spesial Member', 'subtitle': 'Diskon Ganti LCD & Bonus +100 Poin',
           'description': 'Dapatkan bonus poin dan gratis pelindung layar untuk setiap penggantian LCD atau baterai di 2S Service Handphone.',
           'tag': 'PROMO', 'imageUrl': '', 'terms': 'Berlaku untuk seluruh member aktif 2S.', 'validUntil': '31 Des 2026',
-          'actionType': 'internal', 'actionLabel': 'Lihat Lokasi Cabang', 'actionTarget': 'lokasi', 'isActive': true, 'createdAt': FieldValue.serverTimestamp(),
+          'actionType': 'internal', 'actionLabel': 'Lihat Lokasi Cabang', 'actionTarget': 'lokasi',
+          'sortOrder': 1, 'startAt': null, 'endAt': null, 'isActive': true, 'createdAt': FieldValue.serverTimestamp(),
         });
         batch.set(_db.collection('promos').doc(), {
-          'title': 'Bonus Affiliate Member 2S', 'subtitle': 'Ajak teman bergabung & dapatkan +100 Poin!',
+          'title': 'Event 2S Member Berhadiah', 'subtitle': 'Ajak teman bergabung & dapatkan +100 Poin!',
           'description': 'Bagikan kode referral Anda ke teman atau keluarga. Anda mendapat +100 Poin dan teman Anda mendapat +50 Poin ekstra.',
           'tag': 'EVENT', 'imageUrl': '', 'terms': 'Poin masuk otomatis setelah teman verifikasi WhatsApp.', 'validUntil': 'Berlaku Terus',
-          'actionType': 'internal', 'actionLabel': 'Buka Program Affiliasi', 'actionTarget': 'affiliasi', 'isActive': true, 'createdAt': FieldValue.serverTimestamp(),
+          'actionType': 'internal', 'actionLabel': 'Ikuti Sekarang', 'actionTarget': 'affiliasi',
+          'sortOrder': 2, 'startAt': null, 'endAt': null, 'isActive': true, 'createdAt': FieldValue.serverTimestamp(),
         });
         await batch.commit();
         return;
@@ -193,15 +192,35 @@ class AppDataController extends ChangeNotifier {
           id: doc.id, title: d['title'] ?? '-', subtitle: d['subtitle'] ?? '', description: d['description'] ?? '',
           tag: d['tag'] ?? 'PROMO', imageUrl: d['imageUrl'] ?? '', terms: d['terms'] ?? '', validUntil: d['validUntil'] ?? '',
           actionType: d['actionType'] ?? 'none', actionLabel: d['actionLabel'] ?? '', actionTarget: d['actionTarget'] ?? '',
+          sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(),
+          startAt: (d['startAt'] as Timestamp?)?.toDate(),
+          endAt: (d['endAt'] as Timestamp?)?.toDate(),
           isActive: d['isActive'] ?? true, createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
         );
-      }).toList();
+      }).toList()
+        ..sort((a, b) {
+          final cmp = a.sortOrder.compareTo(b.sortOrder);
+          return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+        });
       notifyListeners();
     });
   }
 
-  Future<void> addOrUpdatePromo({String? id, required String title, required String subtitle, required String description, required String tag, required String imageUrl, required String terms, required String validUntil, String actionType = 'none', String actionLabel = '', String actionTarget = '', required bool isActive}) async {
-    final payload = {'title': title, 'subtitle': subtitle, 'description': description, 'tag': tag, 'imageUrl': imageUrl, 'terms': terms, 'validUntil': validUntil, 'actionType': actionType, 'actionLabel': actionLabel, 'actionTarget': actionTarget, 'isActive': isActive};
+  Future<void> addOrUpdatePromo({
+    String? id, required String title, required String subtitle, required String description,
+    required String tag, required String imageUrl, required String terms, required String validUntil,
+    String actionType = 'none', String actionLabel = '', String actionTarget = '',
+    int sortOrder = 0, DateTime? startAt, DateTime? endAt, required bool isActive,
+  }) async {
+    final payload = {
+      'title': title, 'subtitle': subtitle, 'description': description, 'tag': tag,
+      'imageUrl': imageUrl, 'terms': terms, 'validUntil': validUntil,
+      'actionType': actionType, 'actionLabel': actionLabel, 'actionTarget': actionTarget,
+      'sortOrder': sortOrder,
+      'startAt': startAt != null ? Timestamp.fromDate(startAt) : null,
+      'endAt': endAt != null ? Timestamp.fromDate(endAt) : null,
+      'isActive': isActive,
+    };
     if (id != null && id.isNotEmpty) { await _db.collection('promos').doc(id).update(payload); }
     else { await _db.collection('promos').add({...payload, 'createdAt': FieldValue.serverTimestamp()}); }
   }
@@ -245,17 +264,7 @@ class AppDataController extends ChangeNotifier {
     _custSub = _db.collection('users').limit(500).snapshots().listen((snap) {
       allCustomers = snap.docs.map((doc) {
         final d = doc.data();
-        return MemberUser(
-          id: doc.id,
-          name: d['name'] ?? 'Member 2S',
-          phone: (d['phone'] ?? doc.id).toString(),
-          email: d['email'] ?? '',
-          photoUrl: d['photoUrl'] ?? '',
-          isEmailVerified: d['isEmailVerified'] ?? false,
-          isWaVerified: d['isWaVerified'] ?? false,
-          points: (d['points'] ?? 0) as int,
-          referralCode: d['referralCode'] ?? '2S-${doc.id}',
-        );
+        return MemberUser(id: doc.id, name: d['name'] ?? 'Member 2S', phone: (d['phone'] ?? doc.id).toString(), email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? false, points: (d['points'] ?? 0) as int, referralCode: d['referralCode'] ?? '2S-${doc.id}');
       }).toList();
       notifyListeners();
     });
@@ -451,10 +460,7 @@ class AppDataController extends ChangeNotifier {
     final savedDate = (d['claimedMissionDate'] ?? '').toString();
     final List<String> dailyList = savedDate == todayKey ? List<String>.from(d['claimedDailyMissions'] ?? []) : <String>[];
     currentUser = MemberUser(id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, emailMissionClaimed: d['emailMissionClaimed'] ?? false, points: (d['points'] ?? 150) as int, referralCode: d['referralCode'] ?? '2S-$phone', checkInStreak: (d['checkInStreak'] ?? 0) as int, lastCheckInDate: (d['lastCheckInDate'] as Timestamp?)?.toDate(), lastSpinDate: (d['lastSpinDate'] as Timestamp?)?.toDate(), claimedMissionDate: todayKey, claimedDailyMissions: dailyList);
-    await _loadUserHistories();
-    await _loadLeaderboard();
-    _listenServices();
-    _listenStoreOrders();
+    await _loadUserHistories(); await _loadLeaderboard(); _listenServices(); _listenStoreOrders();
     if (AppConfig.adminWaNumbers.contains(phone)) _listenAllCustomers();
     notifyListeners();
   }
