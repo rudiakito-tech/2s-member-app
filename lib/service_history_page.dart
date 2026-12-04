@@ -75,7 +75,10 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
       return s.id.toLowerCase().contains(q) ||
           s.invoiceNo.toLowerCase().contains(q) ||
           s.fullDeviceName.toLowerCase().contains(q) ||
-          s.replacedPart.toLowerCase().contains(q);
+          s.customerName.toLowerCase().contains(q) ||
+          s.customerPhone.toLowerCase().contains(q) ||
+          s.replacedPart.toLowerCase().contains(q) ||
+          s.complaint.toLowerCase().contains(q);
     }).toList();
 
     final canCreateService = ctrl.isAdminMode && ctrl.canUseAdmin;
@@ -87,7 +90,6 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
         child: SafeArea(
           child: Column(
             children: [
-              // TOP BAR
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                 child: Row(
@@ -96,22 +98,13 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
                       CircleAvatar(
                         radius: 18,
                         backgroundColor: Colors.white.withValues(alpha: 0.9),
-                        child: IconButton(
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy),
-                          onPressed: () => Navigator.pop(context),
-                        ),
+                        child: IconButton(padding: EdgeInsets.zero, icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy), onPressed: () => Navigator.pop(context)),
                       )
                     else
                       const SizedBox(width: 36),
                     const Expanded(
-                      child: Text(
-                        'Riwayat Service',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy),
-                      ),
+                      child: Text('Riwayat Service', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy)),
                     ),
-                    // Toggle Preview Dummy vs Live Firestore (Read-Only)
                     InkWell(
                       onTap: () => setState(() => _usePreview = !_usePreview),
                       borderRadius: BorderRadius.circular(18),
@@ -122,17 +115,12 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(color: _usePreview ? JpColors.gold : Colors.green),
                         ),
-                        child: Text(
-                          _usePreview ? 'Preview' : 'Live',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _usePreview ? const Color(0xFF9A5B13) : Colors.green[800]),
-                        ),
+                        child: Text(_usePreview ? 'Preview' : 'Live', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _usePreview ? const Color(0xFF9A5B13) : Colors.green[800])),
                       ),
                     ),
                   ],
                 ),
               ),
-
-              // BRANDING HEADER & SUBJUDUL
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
                 child: Row(
@@ -145,10 +133,7 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text('Pantau semua perbaikan perangkat Anda', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: JpColors.navy)),
-                          Text(
-                            _usePreview ? 'Mode Preview Data Contoh (Lokal)' : 'Data Live Transaksi Anda',
-                            style: const TextStyle(fontSize: 11, color: JpColors.navyMuted),
-                          ),
+                          Text(_usePreview ? 'Mode Preview Data Contoh (Lokal)' : 'Data Live Transaksi Anda', style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
                         ],
                       ),
                     ),
@@ -157,7 +142,7 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
               ),
               const SizedBox(height: 8),
 
-              // SEARCH BAR
+              // SEARCH BAR REAL-TIME
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Container(
@@ -176,24 +161,16 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
                     decoration: InputDecoration(
                       border: InputBorder.none,
                       icon: const Icon(Icons.search, color: JpColors.orange, size: 20),
-                      hintText: 'Cari no. service, perangkat, atau no. nota...',
+                      hintText: 'Cari no. service, perangkat, no. nota, atau HP...',
                       hintStyle: TextStyle(color: JpColors.navyMuted.withValues(alpha: 0.75), fontSize: 12.5),
-                      suffixIcon: _query.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close, size: 18),
-                              onPressed: () {
-                                _searchC.clear();
-                                setState(() => _query = '');
-                              },
-                            )
-                          : null,
+                      suffixIcon: _query.isNotEmpty ? IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _query = ''); }) : null,
                     ),
                   ),
                 ),
               ),
               const SizedBox(height: 10),
 
-              // SINGLE-ROW FILTER PILLS (Semua | Proses | Selesai | Dibatalkan)
+              // SINGLE-ROW FILTER PILLS
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
@@ -213,13 +190,7 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
                               color: active ? null : Colors.white.withValues(alpha: 0.9),
                               border: Border.all(color: active ? JpColors.orange : JpColors.inputBorder),
                             ),
-                            child: Text(
-                              tab,
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: active ? Colors.white : JpColors.navy),
-                            ),
+                            child: Text(tab, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: active ? Colors.white : JpColors.navy)),
                           ),
                         ),
                       ),
@@ -229,7 +200,6 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
               ),
               const SizedBox(height: 10),
 
-              // LIST KARTU SERVICE
               Expanded(
                 child: filtered.isEmpty
                     ? Center(
@@ -237,11 +207,7 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
                           margin: const EdgeInsets.all(24),
                           padding: const EdgeInsets.all(20),
                           decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.inputBorder)),
-                          child: const Text(
-                            'Belum ada data service pada filter ini.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: JpColors.navyMuted, fontWeight: FontWeight.w600),
-                          ),
+                          child: const Text('Belum ada data service yang cocok.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted, fontWeight: FontWeight.w600)),
                         ),
                       )
                     : ListView.builder(
@@ -268,7 +234,10 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
 
   Widget _serviceCard(ServiceOrder s) {
     final st = _statusStyle(s.status);
-    final showCost = s.isCostConfirmed && s.totalCost > 0 && _filterBucket(s.status) != 'Dibatalkan';
+    final bucket = _filterBucket(s.status);
+    final showCost = s.isCostConfirmed && s.totalCost > 0 && bucket != 'Dibatalkan';
+    final hasWarranty = s.warrantyDays > 0 && bucket != 'Dibatalkan';
+    final wEnd = (s.completedAt ?? s.createdAt).add(Duration(days: s.warrantyDays));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -280,25 +249,15 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ServiceDetailPage(ctrl: widget.ctrl, order: s, isPreview: _usePreview),
-          ),
-        ),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceDetailPage(ctrl: widget.ctrl, order: s, isPreview: _usePreview))),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              // Foto perangkat atau placeholder bersih
               Container(
                 width: 56,
                 height: 56,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8EC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: JpColors.inputBorder),
-                ),
+                decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.inputBorder)),
                 clipBehavior: Clip.antiAlias,
                 child: s.beforePhotoUrl.isNotEmpty
                     ? Image.network(s.beforePhotoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.smartphone, color: JpColors.navy, size: 28))
@@ -311,54 +270,28 @@ class _ServiceHistoryPageState extends State<ServiceHistoryPage> {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Text(
-                            s.fullDeviceName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: JpColors.navy),
-                          ),
-                        ),
+                        Expanded(child: Text(s.fullDeviceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: JpColors.navy))),
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(color: st.bg, borderRadius: BorderRadius.circular(12)),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(st.icon, size: 12, color: st.fg),
-                              const SizedBox(width: 4),
-                              Text(st.label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: st.fg)),
-                            ],
-                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(st.icon, size: 12, color: st.fg), const SizedBox(width: 4), Text(st.label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: st.fg))]),
                         ),
                       ],
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      s.replacedPart.isNotEmpty ? s.replacedPart : s.complaint,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
-                    ),
+                    Text(s.replacedPart.isNotEmpty ? s.replacedPart : s.complaint, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
                     const SizedBox(height: 3),
                     Row(
                       children: [
-                        Expanded(
-                          child: Text(
-                            '${s.id} • ${widget.ctrl.formatDateTime(s.createdAt)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11, color: JpColors.navyMuted),
-                          ),
-                        ),
-                        if (showCost)
-                          Text(
-                            widget.ctrl.formatRupiah(s.totalCost),
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: JpColors.orange),
-                          ),
+                        Expanded(child: Text('${s.id} • ${widget.ctrl.formatDateTime(s.createdAt)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: JpColors.navyMuted))),
+                        if (showCost) Text(widget.ctrl.formatRupiah(s.totalCost), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: JpColors.orange)),
                       ],
                     ),
+                    if (hasWarranty) ...[
+                      const SizedBox(height: 4),
+                      WarrantyCountdownBadge(endDate: wEnd, isServiceDone: bucket == 'Selesai', compact: true),
+                    ],
                   ],
                 ),
               ),
