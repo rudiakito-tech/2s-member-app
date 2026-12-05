@@ -17,7 +17,7 @@ class AppDataController extends ChangeNotifier {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   SplashConfig splashConfig = const SplashConfig();
   MemberUser? currentUser;
-  bool isInitialized = false, isAdminMode = false;
+  bool isInitialized = false;
   int extraStoreDiscount = 0;
 
   bool _googleReady = false, _seededProducts = false, _seededPromos = false;
@@ -37,6 +37,9 @@ class AppDataController extends ChangeNotifier {
 
   bool get isGuest => currentUser == null;
   bool get canUseAdmin => !isGuest && AppConfig.adminWaNumbers.contains(currentUser!.phone);
+  
+  // ADMIN MODE LANGSUNG OTOMATIS & PERMANEN JIKA NOMOR TERDAFTAR SEBAGAI ADMIN
+  bool get isAdminMode => canUseAdmin;
 
   int get totalCashInFromCustomers => services.fold(0, (sum, s) => sum + (s.paymentStatus == 'Lunas' ? s.totalCost : s.paidAmount));
   int get totalSparepartFromCash => services.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
@@ -80,14 +83,16 @@ class AppDataController extends ChangeNotifier {
 
   List<MemberUser> searchCustomersRealtime(String rawQuery) {
     final q = rawQuery.trim().toLowerCase();
-    if (q.isEmpty) return [];
+    if (q.isEmpty) return allCustomers.where((m) => !m.id.startsWith('TEMP-')).take(25).toList();
     final digits = rawQuery.replaceAll(RegExp(r'\D'), '');
     final altDigits = digits.startsWith('0') && digits.length > 1 ? '62${digits.substring(1)}' : digits;
     return allCustomers.where((m) {
       if (m.id.startsWith('TEMP-')) return false;
-      if (digits.isNotEmpty && (m.phone.contains(digits) || m.phone.contains(altDigits))) return true;
+      if (digits.isNotEmpty) {
+        if (m.phone.contains(digits) || m.phone.contains(altDigits)) return true;
+      }
       return m.name.toLowerCase().contains(q);
-    }).take(8).toList();
+    }).take(25).toList();
   }
 
   Future<String> checkPhoneAccountStatus(String rawInput) async {
@@ -170,17 +175,17 @@ class AppDataController extends ChangeNotifier {
         _seededPromos = true;
         final batch = _db.batch();
         batch.set(_db.collection('promos').doc(), {
-          'title': 'Promo Spesial Member', 'subtitle': 'Diskon Ganti LCD & Bonus +100 Poin',
+          'title': 'Promo Ganti LCD & Baterai', 'subtitle': 'Bonus +100 Poin & Gratis Tempered Glass',
           'description': 'Dapatkan bonus poin dan gratis pelindung layar untuk setiap penggantian LCD atau baterai di 2S Service Handphone.',
           'tag': 'PROMO', 'imageUrl': '', 'terms': 'Berlaku untuk seluruh member aktif 2S.', 'validUntil': '31 Des 2026',
           'actionType': 'internal', 'actionLabel': 'Lihat Lokasi Cabang', 'actionTarget': 'lokasi',
           'sortOrder': 1, 'startAt': null, 'endAt': null, 'isActive': true, 'createdAt': FieldValue.serverTimestamp(),
         });
         batch.set(_db.collection('promos').doc(), {
-          'title': 'Event 2S Member Berhadiah', 'subtitle': 'Ajak teman bergabung & dapatkan +100 Poin!',
+          'title': 'Bonus Affiliate Member 2S', 'subtitle': 'Ajak teman bergabung & dapatkan +100 Poin!',
           'description': 'Bagikan kode referral Anda ke teman atau keluarga. Anda mendapat +100 Poin dan teman Anda mendapat +50 Poin ekstra.',
           'tag': 'EVENT', 'imageUrl': '', 'terms': 'Poin masuk otomatis setelah teman verifikasi WhatsApp.', 'validUntil': 'Berlaku Terus',
-          'actionType': 'internal', 'actionLabel': 'Ikuti Sekarang', 'actionTarget': 'affiliasi',
+          'actionType': 'internal', 'actionLabel': 'Buka Program Affiliasi', 'actionTarget': 'affiliasi',
           'sortOrder': 2, 'startAt': null, 'endAt': null, 'isActive': true, 'createdAt': FieldValue.serverTimestamp(),
         });
         await batch.commit();
@@ -264,7 +269,17 @@ class AppDataController extends ChangeNotifier {
     _custSub = _db.collection('users').limit(500).snapshots().listen((snap) {
       allCustomers = snap.docs.map((doc) {
         final d = doc.data();
-        return MemberUser(id: doc.id, name: d['name'] ?? 'Member 2S', phone: (d['phone'] ?? doc.id).toString(), email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? false, points: (d['points'] ?? 0) as int, referralCode: d['referralCode'] ?? '2S-${doc.id}');
+        return MemberUser(
+          id: doc.id,
+          name: d['name'] ?? 'Member 2S',
+          phone: (d['phone'] ?? doc.id).toString(),
+          email: d['email'] ?? '',
+          photoUrl: d['photoUrl'] ?? '',
+          isEmailVerified: d['isEmailVerified'] ?? false,
+          isWaVerified: d['isWaVerified'] ?? false,
+          points: (d['points'] ?? 0) as int,
+          referralCode: d['referralCode'] ?? '2S-${doc.id}',
+        );
       }).toList();
       notifyListeners();
     });
@@ -328,7 +343,6 @@ class AppDataController extends ChangeNotifier {
     } catch (e) { return GoogleAuthResult(error: 'Error Google Sign-In: $e'); }
   }
 
-  // VERIFIKASI GMAIL 1-TAP (INSTAN VIA GOOGLE SIGN-IN TANPA PASSWORD EMAIL)
   Future<String?> verifyEmailWithGoogle() async {
     if (currentUser == null) return 'Silakan login terlebih dahulu.';
     if (AppConfig.googleWebClientId.contains('ISI_WEB_CLIENT_ID')) {
@@ -493,12 +507,14 @@ class AppDataController extends ChangeNotifier {
     return null;
   }
 
+  // AUTO-SET ISADMINMODE JIKA NOMOR ADMIN LOGIN
   Future<void> _applyLoggedInUser(String phone, Map<String, dynamic> d) async {
     final savedDate = (d['claimedMissionDate'] ?? '').toString();
     final List<String> dailyList = savedDate == todayKey ? List<String>.from(d['claimedDailyMissions'] ?? []) : <String>[];
     currentUser = MemberUser(id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, emailMissionClaimed: d['emailMissionClaimed'] ?? false, points: (d['points'] ?? 150) as int, referralCode: d['referralCode'] ?? '2S-$phone', checkInStreak: (d['checkInStreak'] ?? 0) as int, lastCheckInDate: (d['lastCheckInDate'] as Timestamp?)?.toDate(), lastSpinDate: (d['lastSpinDate'] as Timestamp?)?.toDate(), claimedMissionDate: todayKey, claimedDailyMissions: dailyList);
+
     await _loadUserHistories(); await _loadLeaderboard(); _listenServices(); _listenStoreOrders();
-    if (AppConfig.adminWaNumbers.contains(phone)) _listenAllCustomers();
+    if (isAdminMode) _listenAllCustomers();
     notifyListeners();
   }
 
@@ -525,7 +541,7 @@ class AppDataController extends ChangeNotifier {
     await prefs.remove('2s_logged_phone');
     try { await FirebaseAuth.instance.signOut(); if (_googleReady) await GoogleSignIn.instance.signOut(); } catch (_) {}
     await _srvSub?.cancel(); await _ordSub?.cancel(); await _custSub?.cancel();
-    currentUser = null; isAdminMode = false; services = []; storeOrders = []; pointHistories = []; allCustomers = [];
+    currentUser = null; services = []; storeOrders = []; pointHistories = []; allCustomers = [];
     notifyListeners();
   }
 
