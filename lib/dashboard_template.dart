@@ -50,12 +50,12 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   String _selectedCategory = 'Voucher';
   String _searchQuery = '', _storeQuery = '';
   double _spinTurns = 0;
-  bool _uploadingAvatar = false, _emailSent = false;
-  final _searchC = TextEditingController(), _storeSearchC = TextEditingController(), _emailC = TextEditingController(), _emailPassC = TextEditingController();
+  bool _uploadingAvatar = false, _verifyingGoogle = false;
+  final _searchC = TextEditingController(), _storeSearchC = TextEditingController();
 
   @override
   void dispose() {
-    _searchC.dispose(); _storeSearchC.dispose(); _emailC.dispose(); _emailPassC.dispose();
+    _searchC.dispose(); _storeSearchC.dispose();
     super.dispose();
   }
 
@@ -156,7 +156,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
-  // 7. BOTTOM NAVIGATION (BERANDA | SERVICE | TOMBOL TENGAH 2S EMAS | VOUCHER | PROFIL)
   Widget _buildBottomBar() {
     return Container(
       height: 68,
@@ -202,9 +201,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       );
 
-  // ==========================================================================
-  // BERANDA DASHBOARD (7 BAGIAN STRUKTUR RESMI 2S MEMBER)
-  // ==========================================================================
   Widget _buildHomeScreen() {
     final ctrl = widget.ctrl;
     final u = ctrl.currentUser;
@@ -220,7 +216,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
-        // 1. HEADER PROFIL (DATA ASLI MEMBER + QR PROFIL)
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -276,7 +271,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               ]),
             ),
             const SizedBox(width: 8),
-            // TOMBOL QR PROFIL KANAN ATAS
             GestureDetector(
               onTap: () => u == null ? _openAuth(tab: 0) : showMemberQrDialog(context, u),
               child: Container(
@@ -301,7 +295,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ],
         const SizedBox(height: 14),
 
-        // 2. KOLOM PENCARIAN (RUANG VISUAL LEGA)
         Container(
           height: 46,
           padding: const EdgeInsets.only(left: 14, right: 4),
@@ -328,12 +321,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
         const SizedBox(height: 16),
 
-        // 3. AREA BANNER PROMO & EVENT (DINAMIS DARI FIRESTORE)
         if (_searchQuery.isEmpty) ...[
           HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted, onNavigateInternal: _handleMenuTap),
           const SizedBox(height: 16),
-
-          // 4. LIMA SHORTCUT (SERVICE | VOUCHER | STORE | PERINGKAT | LAINNYA)
           ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
           const SizedBox(height: 16),
         ],
@@ -354,7 +344,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           const SizedBox(height: 14),
         ],
 
-        // 5. RIWAYAT SERVICE TERAKHIR (MAKSIMAL 3 TRANSAKSI ASLI)
         Container(
           padding: const EdgeInsets.all(14),
           decoration: _cardDeco(),
@@ -392,7 +381,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
         const SizedBox(height: 16),
 
-        // 6. REKOMENDASI KAMU (AKSESORIS HP & LAPTOP / PRODUK STORE LIVE)
         const Row(children: [
           Icon(Icons.star, color: JpColors.gold, size: 20),
           SizedBox(width: 6),
@@ -484,9 +472,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
-  // ==========================================================================
-  // VOUCHER, STORE, MISI & MINI GAME
-  // ==========================================================================
   Widget _buildCategoriesScreen() {
     final ctrl = widget.ctrl;
     final cats = [
@@ -608,7 +593,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   Widget _buildMissionsAndCheckin() {
     final ctrl = widget.ctrl, streak = ctrl.currentUser?.checkInStreak ?? 0;
     final defs = [
-      {'id': 'm_email', 'title': 'Verifikasi Email Resmi', 'desc': 'Verifikasi email di Profil', 'pts': 100},
+      {'id': 'm_email', 'title': 'Verifikasi Akun Gmail', 'desc': 'Verifikasi Gmail di menu Profil', 'pts': 50},
       {'id': 'm_checkin', 'title': 'Check-in Hari Ini', 'desc': 'Klaim check-in harian', 'pts': 30},
       {'id': 'm_spin', 'title': 'Putar Spin Wheel', 'desc': 'Mainkan mini game hari ini', 'pts': 25},
     ];
@@ -628,6 +613,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     ]);
   }
 
+  // ==========================================================================
+  // PROFIL: VERIFIKASI GMAIL 1-TAP (GOOGLE SIGN-IN) + AFILIASI + SPLASH + KASIR
+  // ==========================================================================
   Widget _buildProfileScreen() {
     final ctrl = widget.ctrl, u = ctrl.currentUser;
     if (u == null) {
@@ -682,21 +670,74 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF6A1B9A)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: ctrl))), child: const Text('Buka')),
       ])),
       const SizedBox(height: 12),
-      Container(padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Verifikasi Email (+50 Poin)', style: TextStyle(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        if (u.isEmailVerified) Text('✅ Terverifikasi: ${u.email}', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold))
-        else ...[
-          TextField(controller: _emailC, decoration: const InputDecoration(labelText: 'Alamat Email', border: OutlineInputBorder())),
-          const SizedBox(height: 8),
-          TextField(controller: _emailPassC, obscureText: true, decoration: const InputDecoration(labelText: 'Password Email', border: OutlineInputBorder())),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () async { final msg = await ctrl.sendRealEmailVerification(_emailC.text, _emailPassC.text); setState(() => _emailSent = true); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg))); }, child: const Text('Kirim Link')),
-            if (_emailSent) OutlinedButton(onPressed: () async { final ok = await ctrl.checkEmailVerificationStatus(); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Email diverifikasi! +50 Poin' : 'Belum diklik di email.'))); }, child: const Text('Cek Status')),
-          ]),
-        ],
-      ])),
+
+      // KARTU VERIFIKASI GMAIL 1-TAP (INSTAN VIA GOOGLE SIGN-IN)
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: _cardDeco(r: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Verifikasi Gmail (+50 Poin)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)),
+            const SizedBox(height: 6),
+            if (u.isEmailVerified && u.email.isNotEmpty)
+              Row(
+                children: [
+                  const Icon(Icons.check_circle, color: Color(0xFF1E8E3E), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Color(0xFF1E8E3E), fontWeight: FontWeight.w800, fontSize: 13)),
+                  ),
+                ],
+              )
+            else ...[
+              const Text('Cukup tekan tombol di bawah untuk verifikasi akun Gmail Anda via Google Sign-In secara instan.', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: _verifyingGoogle
+                      ? null
+                      : () async {
+                          setState(() => _verifyingGoogle = true);
+                          final err = await ctrl.verifyEmailWithGoogle();
+                          if (!mounted) return;
+                          setState(() => _verifyingGoogle = false);
+                          if (err != null) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Selamat! Akun Gmail Anda berhasil diverifikasi (+50 Poin).')));
+                          }
+                        },
+                  child: _verifyingGoogle
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: const [
+                            Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFDB4437))),
+                            SizedBox(width: 8),
+                            Text('Verifikasi dengan Gmail / Google', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: JpColors.navy)),
+                          ],
+                        ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+      const Text('Peringkat Member (Top 10)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+      const SizedBox(height: 8),
+      ...List.generate(ctrl.leaderboard.length, (i) {
+        final item = ctrl.leaderboard[i];
+        return Card(child: ListTile(dense: true, leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}', style: const TextStyle(color: DashTheme.primary, fontWeight: FontWeight.bold))), title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Tier: ${item['tier']}'), trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber))));
+      }),
     ]);
   }
 
