@@ -63,6 +63,7 @@ class _AuthPageState extends State<AuthPage> {
   Timer? _timer;
   int _otpSecondsLeft = 179;
   int _resendCooldown = 56;
+  DateTime? _lastBackPressTime;
 
   @override
   void initState() {
@@ -96,6 +97,71 @@ class _AuthPageState extends State<AuthPage> {
       _needsAdminSetup = false;
       _checkingPhone = false;
     });
+  }
+
+  void _handleSmartBack(bool didPop, dynamic result) {
+    if (didPop) return;
+
+    // 1. Mundur dari langkah OTP
+    if (_step == AuthStep.verifyRegOtp) {
+      _timer?.cancel();
+      widget.ctrl.cancelOtpWait();
+      _go(AuthStep.register);
+      return;
+    }
+    if (_step == AuthStep.verifyResetOtp) {
+      _timer?.cancel();
+      widget.ctrl.cancelOtpWait();
+      _go(AuthStep.forgotPassword);
+      return;
+    }
+    if (_step == AuthStep.verifyClaimOtp) {
+      _timer?.cancel();
+      widget.ctrl.cancelOtpWait();
+      _go(AuthStep.claimNota);
+      return;
+    }
+    if (_step == AuthStep.newPassword) {
+      _go(AuthStep.forgotPassword);
+      return;
+    }
+    if (_step == AuthStep.resetSuccess ||
+        _step == AuthStep.register ||
+        _step == AuthStep.forgotPassword ||
+        _step == AuthStep.claimNota) {
+      _go(AuthStep.login);
+      return;
+    }
+
+    // 2. Jika sudah di layar Login
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+      return;
+    }
+
+    if (widget.onSkipToDashboard != null) {
+      widget.onSkipToDashboard!();
+      return;
+    }
+
+    // 3. Konfirmasi keluar (double-tap 2 detik)
+    final now = DateTime.now();
+    if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+      _lastBackPressTime = now;
+      ScaffoldMessenger.of(context).removeCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Tekan sekali lagi untuk keluar dari aplikasi', textAlign: TextAlign.center),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          margin: const EdgeInsets.fromLTRB(28, 0, 28, 40),
+        ),
+      );
+      return;
+    }
+
+    SystemNavigator.pop();
   }
 
   void _onPhoneTyped(String val, {required bool isRegister}) {
@@ -391,24 +457,28 @@ class _AuthPageState extends State<AuthPage> {
   @override
   Widget build(BuildContext context) {
     final showTopFuji = _step == AuthStep.login || _step == AuthStep.verifyResetOtp;
-    return Scaffold(
-      body: JpBackdrop(
-        topFuji: showTopFuji,
-        bottomFuji: true,
-        child: SafeArea(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, anim) {
-              final offset = Tween<Offset>(begin: Offset(_step.index >= _prevStep.index ? 0.08 : -0.08, 0), end: Offset.zero).animate(anim);
-              return FadeTransition(opacity: anim, child: SlideTransition(position: offset, child: child));
-            },
-            child: SingleChildScrollView(
-              key: ValueKey(_step),
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(22, 10, 22, 32),
-              child: _buildStep(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: _handleSmartBack,
+      child: Scaffold(
+        body: JpBackdrop(
+          topFuji: showTopFuji,
+          bottomFuji: true,
+          child: SafeArea(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, anim) {
+                final offset = Tween<Offset>(begin: Offset(_step.index >= _prevStep.index ? 0.08 : -0.08, 0), end: Offset.zero).animate(anim);
+                return FadeTransition(opacity: anim, child: SlideTransition(position: offset, child: child));
+              },
+              child: SingleChildScrollView(
+                key: ValueKey(_step),
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(22, 10, 22, 32),
+                child: _buildStep(),
+              ),
             ),
           ),
         ),
@@ -537,6 +607,7 @@ class _AuthPageState extends State<AuthPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _topNav(
+            onBack: Navigator.canPop(context) ? () => Navigator.pop(context) : null,
             right: InkWell(
               onTap: _finishAuthToDashboard,
               borderRadius: BorderRadius.circular(20),
