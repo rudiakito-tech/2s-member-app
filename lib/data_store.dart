@@ -328,6 +328,43 @@ class AppDataController extends ChangeNotifier {
     } catch (e) { return GoogleAuthResult(error: 'Error Google Sign-In: $e'); }
   }
 
+  // VERIFIKASI GMAIL 1-TAP (INSTAN VIA GOOGLE SIGN-IN TANPA PASSWORD EMAIL)
+  Future<String?> verifyEmailWithGoogle() async {
+    if (currentUser == null) return 'Silakan login terlebih dahulu.';
+    if (AppConfig.googleWebClientId.contains('ISI_WEB_CLIENT_ID')) {
+      return 'googleWebClientId di app_config.dart belum diisi!';
+    }
+    try {
+      if (!_googleReady) {
+        await GoogleSignIn.instance.initialize(serverClientId: AppConfig.googleWebClientId);
+        _googleReady = true;
+      }
+      final GoogleSignInAccount? account = await GoogleSignIn.instance.authenticate();
+      if (account == null) return 'Verifikasi Google dibatalkan.';
+
+      final idToken = account.authentication.idToken;
+      if (idToken != null) {
+        try {
+          await FirebaseAuth.instance.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
+        } catch (_) {}
+      }
+
+      final email = account.email.trim().toLowerCase();
+      final q = await _db.collection('users').where('email', isEqualTo: email).limit(1).get();
+      if (q.docs.isNotEmpty && q.docs.first.id != currentUser!.id) {
+        return 'Email $email sudah digunakan oleh akun member lain.';
+      }
+
+      await markEmailVerifiedInDb(email);
+      return null;
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return 'Verifikasi Google dibatalkan.';
+      return 'Gagal menghubungkan Google: ${e.description ?? e.code.name}';
+    } catch (e) {
+      return 'Error verifikasi Google: $e';
+    }
+  }
+
   Future<OtpStartResult> startReverseOtp({required String mode, required String rawPhone, String name = '', String password = '', String refCode = '', String claimInvoice = '', String claimCode = '', required void Function(String wrongPhone) onMismatch, required void Function(String? error) onCompleted}) async {
     final expectedPhone = normalizePhone(rawPhone);
     if (expectedPhone.length < 9) return OtpStartResult(error: 'Nomor WhatsApp wajib diisi dengan benar.');
@@ -542,18 +579,6 @@ class AppDataController extends ChangeNotifier {
     leaderboard = snap.docs.map((doc) { final d = doc.data(), pts = (d['points'] ?? 0) as int; return {'name': d['name'] ?? 'Member', 'points': pts, 'tier': pts >= 2000 ? 'Platinum' : (pts >= 1000 ? 'Gold' : (pts >= 400 ? 'Silver' : 'Bronze'))}; }).toList();
   }
 
-  Future<String> sendRealEmailVerification(String email, String password) async {
-    final cleanEmail = email.trim().toLowerCase();
-    try {
-      final auth = FirebaseAuth.instance; UserCredential cred;
-      try { cred = await auth.createUserWithEmailAndPassword(email: cleanEmail, password: password); }
-      on FirebaseAuthException catch (e) { if (e.code == 'email-already-in-use') { cred = await auth.signInWithEmailAndPassword(email: cleanEmail, password: password); } else { return 'Gagal: ${e.message}'; } }
-      if (cred.user != null && !cred.user!.emailVerified) { await cred.user!.sendEmailVerification(); return 'Link verifikasi dikirim ke $cleanEmail! Cek Inbox/Spam.'; }
-      if (cred.user?.emailVerified == true) { await markEmailVerifiedInDb(cleanEmail); return 'Email sudah terverifikasi!'; }
-      return 'Silakan cek email Anda.';
-    } catch (e) { return 'Error: $e'; }
-  }
-
   Future<bool> checkEmailVerificationStatus() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return false;
@@ -564,10 +589,15 @@ class AppDataController extends ChangeNotifier {
   }
 
   Future<void> markEmailVerifiedInDb(String email) async {
-    if (currentUser == null || currentUser!.isEmailVerified) return;
-    currentUser!.email = email.toLowerCase(); currentUser!.isEmailVerified = true;
+    if (currentUser == null) return;
+    currentUser!.email = email.toLowerCase();
+    currentUser!.isEmailVerified = true;
     await _db.collection('users').doc(currentUser!.id).update({'email': email.toLowerCase(), 'isEmailVerified': true});
-    await addPoints(50, 'Bonus Verifikasi Email');
+    if (!currentUser!.emailMissionClaimed) {
+      await claimMission('m_email', 50, 'Verifikasi Akun Gmail');
+    } else {
+      notifyListeners();
+    }
   }
 
   bool canCheckInToday() => currentUser != null && !_isSameDay(currentUser!.lastCheckInDate);
@@ -576,9 +606,13 @@ class AppDataController extends ChangeNotifier {
   bool isMissionCompleted(String id) => currentUser != null && (id == 'm_email' ? currentUser!.isEmailVerified : (id == 'm_checkin' ? !canCheckInToday() : (id == 'm_spin' ? !canSpinFreeToday() : false)));
 
   Future<void> claimMission(String id, int reward, String title) async {
-    if (currentUser == null || isMissionClaimed(id) || !isMissionCompleted(id)) return;
-    if (id == 'm_email') { currentUser!.emailMissionClaimed = true; await _db.collection('users').doc(currentUser!.id).update({'emailMissionClaimed': true}); }
-    else {
+    if (currentUser == null) return;
+    if (id == 'm_email') {
+      if (currentUser!.emailMissionClaimed) return;
+      currentUser!.emailMissionClaimed = true;
+      await _db.collection('users').doc(currentUser!.id).update({'emailMissionClaimed': true});
+    } else {
+      if (isMissionClaimed(id) || !isMissionCompleted(id)) return;
       currentUser!.claimedDailyMissions = currentUser!.claimedMissionDate != todayKey ? [id] : [...currentUser!.claimedDailyMissions, id];
       currentUser!.claimedMissionDate = todayKey;
       await _db.collection('users').doc(currentUser!.id).update({'claimedMissionDate': todayKey, 'claimedDailyMissions': currentUser!.claimedDailyMissions});
