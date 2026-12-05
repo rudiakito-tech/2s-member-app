@@ -27,6 +27,7 @@ class DashTheme {
   static const Color textMuted = JpColors.navyMuted;
   static const Color border = Color(0xFFF0DFC2);
   static const double cardRadius = 18.0;
+  static const double pillRadius = 14.0;
 }
 
 Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
@@ -46,7 +47,7 @@ class MainDashboardShell extends StatefulWidget {
 }
 
 class _MainDashboardShellState extends State<MainDashboardShell> {
-  int _navIndex = 0; // 0: Beranda, 1: Voucher/Store, 2: Profil
+  int _navIndex = 0;
   String _selectedCategory = 'Voucher';
   String _searchQuery = '', _storeQuery = '';
   double _spinTurns = 0;
@@ -68,6 +69,48 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))],
       );
 
+  Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color bg = DashTheme.primary}) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        width: 34, height: 34,
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+        child: Icon(icon, color: Colors.white, size: 17),
+      ),
+    );
+  }
+
+  Widget _statCard(IconData icon, Color c, String val, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: _cardDeco(r: 16),
+        child: Column(
+          children: [
+            CircleAvatar(radius: 17, backgroundColor: c.withValues(alpha: 0.12), child: Icon(icon, color: c, size: 18)),
+            const SizedBox(height: 8),
+            Text(val, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)),
+            Text(label, style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        if (onSeeAll != null)
+          GestureDetector(
+            onTap: onSeeAll,
+            child: const Text('Lihat semua >', style: TextStyle(fontSize: 12, color: Color(0xFF1E56A0), fontWeight: FontWeight.w700)),
+          ),
+      ],
+    );
+  }
+
   void _openAuth({int tab = 0}) => Navigator.push(context, MaterialPageRoute(builder: (_) => AuthPage(ctrl: widget.ctrl, initialTab: tab)));
 
   void _promptLogin(String action) => showDialog(
@@ -83,7 +126,10 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       );
 
-  void _openCreateNota({String? initialQr}) => Navigator.push(context, MaterialPageRoute(builder: (_) => CreateNotaPage(ctrl: widget.ctrl, initialQrRaw: initialQr, onSendWa: (s) => sendServiceNotaWa(widget.ctrl, s))));
+  void _openCreateNota({String? initialQr}) => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => CreateNotaPage(ctrl: widget.ctrl, initialQrRaw: initialQr, onSendWa: (s) => sendServiceNotaWa(widget.ctrl, s))),
+      );
 
   Future<void> _scanAndOpenNota() async {
     final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const QrScannerPage()));
@@ -149,39 +195,25 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     if (id == 'point_saya') return _showMyPointsSheet();
   }
 
-  // LOGIKA PINTAR TOMBOL KEMBALI ANDROID (POP SCOPE)
   void _handleSmartBack(bool didPop, dynamic result) {
     if (didPop) return;
-
-    // 1. Bersihkan pencarian jika sedang aktif
     if (_searchQuery.isNotEmpty) {
-      setState(() {
-        _searchQuery = '';
-        _searchC.clear();
-      });
+      setState(() { _searchQuery = ''; _searchC.clear(); });
       return;
     }
     if (_storeQuery.isNotEmpty) {
-      setState(() {
-        _storeQuery = '';
-        _storeSearchC.clear();
-      });
+      setState(() { _storeQuery = ''; _storeSearchC.clear(); });
       return;
     }
-
-    // 2. Kembalikan kategori Store jika sedang dibuka sub-kategori
     if (_navIndex == 1 && _selectedCategory != 'Voucher') {
       setState(() => _selectedCategory = 'Voucher');
       return;
     }
-
-    // 3. Jika sedang di Tab lain, kembali ke Beranda (Tab 0)
     if (_navIndex != 0) {
       setState(() => _navIndex = 0);
       return;
     }
 
-    // 4. Jika sudah di Beranda: Tekan 2x dalam 2 detik untuk keluar
     final now = DateTime.now();
     if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
       _lastBackPressTime = now;
@@ -197,8 +229,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       );
       return;
     }
-
-    // Keluar resmi
     SystemNavigator.pop();
   }
 
@@ -215,7 +245,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
-  // BOTTOM NAVIGATION (BERANDA | SERVICE | TOMBOL TENGAH 2S EMAS | VOUCHER | PROFIL)
   Widget _buildBottomBar() {
     return Container(
       height: 68,
@@ -435,7 +464,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               else if (filteredServices.isEmpty)
                 const Text('Belum ada transaksi service.', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted))
               else
-                ...filteredServices.map((s) => _homeServiceRow(s)),
+                ...filteredServices.map(_homeServiceRow),
             ],
           ),
         ),
@@ -532,9 +561,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
-  // ==========================================================================
-  // VOUCHER, STORE, MISI & MINI GAME
-  // ==========================================================================
   Widget _buildCategoriesScreen() {
     final ctrl = widget.ctrl;
     final cats = [
