@@ -51,6 +51,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   String _searchQuery = '', _storeQuery = '';
   double _spinTurns = 0;
   bool _uploadingAvatar = false, _verifyingGoogle = false;
+  DateTime? _lastBackPressTime;
+
   final _searchC = TextEditingController(), _storeSearchC = TextEditingController();
 
   @override
@@ -147,15 +149,73 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     if (id == 'point_saya') return _showMyPointsSheet();
   }
 
+  // LOGIKA PINTAR TOMBOL KEMBALI ANDROID (POP SCOPE)
+  void _handleSmartBack(bool didPop, dynamic result) {
+    if (didPop) return;
+
+    // 1. Bersihkan pencarian jika sedang aktif
+    if (_searchQuery.isNotEmpty) {
+      setState(() {
+        _searchQuery = '';
+        _searchC.clear();
+      });
+      return;
+    }
+    if (_storeQuery.isNotEmpty) {
+      setState(() {
+        _storeQuery = '';
+        _storeSearchC.clear();
+      });
+      return;
+    }
+
+    // 2. Kembalikan kategori Store jika sedang dibuka sub-kategori
+    if (_navIndex == 1 && _selectedCategory != 'Voucher') {
+      setState(() => _selectedCategory = 'Voucher');
+      return;
+    }
+
+    // 3. Jika sedang di Tab lain, kembali ke Beranda (Tab 0)
+    if (_navIndex != 0) {
+      setState(() => _navIndex = 0);
+      return;
+    }
+
+    // 4. Jika sudah di Beranda: Tekan 2x dalam 2 detik untuk keluar
+    final now = DateTime.now();
+    if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+      _lastBackPressTime = now;
+      ScaffoldMessenger.of(context).removeCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Tekan sekali lagi untuk keluar dari aplikasi', textAlign: TextAlign.center),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          margin: const EdgeInsets.fromLTRB(28, 0, 28, 80),
+        ),
+      );
+      return;
+    }
+
+    // Keluar resmi
+    SystemNavigator.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final screens = [_buildHomeScreen(), _buildCategoriesScreen(), _buildProfileScreen()];
-    return Scaffold(
-      body: JpBackdrop(topFuji: _navIndex == 0, bottomFuji: true, child: SafeArea(child: screens[_navIndex])),
-      bottomNavigationBar: _buildBottomBar(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: _handleSmartBack,
+      child: Scaffold(
+        body: JpBackdrop(topFuji: _navIndex == 0, bottomFuji: true, child: SafeArea(child: screens[_navIndex])),
+        bottomNavigationBar: _buildBottomBar(),
+      ),
     );
   }
 
+  // BOTTOM NAVIGATION (BERANDA | SERVICE | TOMBOL TENGAH 2S EMAS | VOUCHER | PROFIL)
   Widget _buildBottomBar() {
     return Container(
       height: 68,
@@ -472,6 +532,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
+  // ==========================================================================
+  // VOUCHER, STORE, MISI & MINI GAME
+  // ==========================================================================
   Widget _buildCategoriesScreen() {
     final ctrl = widget.ctrl;
     final cats = [
@@ -614,7 +677,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   }
 
   // ==========================================================================
-  // PROFIL: VERIFIKASI GMAIL 1-TAP (GOOGLE SIGN-IN) + AFILIASI + SPLASH + KASIR
+  // PROFIL: VERIFIKASI GMAIL 1-TAP + AFILIASI + SPLASH + KASIR
   // ==========================================================================
   Widget _buildProfileScreen() {
     final ctrl = widget.ctrl, u = ctrl.currentUser;
@@ -671,7 +734,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       ])),
       const SizedBox(height: 12),
 
-      // KARTU VERIFIKASI GMAIL 1-TAP (INSTAN VIA GOOGLE SIGN-IN)
+      // KARTU VERIFIKASI GMAIL 1-TAP (GOOGLE SIGN-IN)
       Container(
         padding: const EdgeInsets.all(14),
         decoration: _cardDeco(r: 16),
@@ -756,10 +819,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           Flexible(child: widget.ctrl.pointHistories.isEmpty ? const Padding(padding: EdgeInsets.all(16), child: Text('Belum ada riwayat poin.')) : ListView.builder(shrinkWrap: true, itemCount: widget.ctrl.pointHistories.length, itemBuilder: (_, i) { final h = widget.ctrl.pointHistories[i]; return ListTile(dense: true, title: Text(h.title), trailing: Text('${h.amount >= 0 ? "+" : ""}${h.amount} pts', style: TextStyle(fontWeight: FontWeight.bold, color: h.amount >= 0 ? Colors.green : Colors.red))); })),
         ])));
   }
-
-  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) => Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: JpColors.navy)), if (onSeeAll != null) GestureDetector(onTap: onSeeAll, child: const Text('Lihat semua >', style: TextStyle(fontSize: 12, color: Color(0xFF1E56A0), fontWeight: FontWeight.w700)))]);
-  Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color bg = DashTheme.primary}) => InkWell(onTap: onTap, child: Container(width: 34, height: 34, decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)), child: Icon(icon, color: Colors.white, size: 17)));
-  Widget _statCard(IconData icon, Color c, String val, String label) => Expanded(child: Container(padding: const EdgeInsets.symmetric(vertical: 14), decoration: _cardDeco(r: 16), child: Column(children: [CircleAvatar(radius: 17, backgroundColor: c.withValues(alpha: 0.12), child: Icon(icon, color: c, size: 18)), const SizedBox(height: 8), Text(val, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)), Text(label, style: const TextStyle(fontSize: 11, color: JpColors.navyMuted))])));
 
   void _showEditPhoneDialog(ServiceOrder s) {
     final phoneC = TextEditingController(text: s.customerPhone.startsWith('TEMP-') ? '' : s.customerPhone);
