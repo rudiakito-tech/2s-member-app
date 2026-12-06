@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'affiliate_page.dart';
 import 'app_config.dart';
@@ -124,7 +125,19 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
 
   Future<void> _handleMenuTap(String id) async {
     if (id == 'lainnya') {
-      final picked = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const AllServicesMenuPage(bgColor: JpColors.bg, primaryColor: JpColors.orange, cardColor: Colors.white, borderColor: DashTheme.border, textDark: JpColors.navy, textMuted: JpColors.navyMuted)));
+      final picked = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AllServicesMenuPage(
+            bgColor: JpColors.creamBg,
+            primaryColor: JpColors.orange,
+            cardColor: Colors.white,
+            borderColor: DashTheme.border,
+            textDark: JpColors.navy,
+            textMuted: JpColors.navyMuted,
+          ),
+        ),
+      );
       if (mounted && picked != null) await _handleMenuTap(picked);
       return;
     }
@@ -378,13 +391,13 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           ...filteredServices.map(_homeServiceRow),
         ],
 
-        if (ctrl.products.isNotEmpty) ...[
+        if (recommendedProds.isNotEmpty) ...[
           const SizedBox(height: 20),
           _sectionHeader('Rekomendasi Kamu', onSeeAll: () => setState(() { _selectedCategory = 'Semua'; _navIndex = 1; })),
           const SizedBox(height: 10),
-          Row(children: ctrl.products.take(2).map((p) => Expanded(
+          Row(children: recommendedProds.take(2).map((p) => Expanded(
             child: Padding(
-              padding: EdgeInsets.only(right: p == ctrl.products.first ? 6 : 0, left: p == ctrl.products.first ? 0 : 6),
+              padding: EdgeInsets.only(right: p == recommendedProds.first ? 6 : 0, left: p == recommendedProds.first ? 0 : 6),
               child: GestureDetector(
                 onTap: () => ctrl.isGuest ? _promptLogin('membeli produk Store') : _showCheckoutDialog(p),
                 child: Container(
@@ -417,7 +430,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       decoration: _cardDeco(),
       child: InkWell(
         borderRadius: BorderRadius.circular(DashTheme.cardRadius),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceDetailPage(ctrl: widget.ctrl, order: s))),
+        onTap: () => _openServiceDetailOrEdit(s),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(children: [
@@ -433,7 +446,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(s.fullDeviceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)),
-                Text(s.replacedPart.isNotEmpty ? s.replacedPart : s.complaint, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
+                Text(s.replacedPart, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
                 Text('No. ${s.invoiceNo} • ${widget.ctrl.formatDateTime(s.createdAt).split("•").first.trim()}', style: const TextStyle(fontSize: 10.5, color: DashTheme.textMuted)),
               ]),
             ),
@@ -523,6 +536,15 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                   FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: p.stock <= 0 ? null : () => ctrl.isGuest ? _promptLogin('membeli produk') : _showCheckoutDialog(p), child: Text(p.stock <= 0 ? 'Habis' : 'Beli')),
                 ]),
               )),
+          if (!ctrl.isGuest && ctrl.storeOrders.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('Pesanan Saya', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+            ...(ctrl.storeOrders.where((o) => o.customerPhone == ctrl.currentUser?.phone)).map((o) => Card(child: ListTile(
+                  title: Text('${o.orderNo} • ${o.productName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  subtitle: Text('${ctrl.formatRupiah(o.finalTotal)} (${o.deliveryType})', style: const TextStyle(fontSize: 12)),
+                  trailing: Chip(label: Text(o.status, style: const TextStyle(fontSize: 11))),
+                ))),
+          ],
         ],
       ],
     );
@@ -555,7 +577,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   Widget _buildMissionsAndCheckin() {
     final ctrl = widget.ctrl, streak = ctrl.currentUser?.checkInStreak ?? 0;
     final defs = [
-      {'id': 'm_email', 'title': 'Verifikasi Akun Gmail', 'desc': 'Verifikasi Gmail di profil', 'pts': 50},
+      {'id': 'm_email', 'title': 'Verifikasi Akun Gmail', 'desc': 'Verifikasi Gmail di menu Profil', 'pts': 50},
       {'id': 'm_checkin', 'title': 'Check-in Hari Ini', 'desc': 'Klaim check-in harian', 'pts': 30},
       {'id': 'm_spin', 'title': 'Putar Spin Wheel', 'desc': 'Mainkan mini game hari ini', 'pts': 25},
     ];
@@ -582,7 +604,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         const Icon(Icons.account_circle, size: 80, color: DashTheme.textMuted),
         const SizedBox(height: 12),
         const Text('Belum Login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
         FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () => _openAuth(tab: 0), child: const Text('Login Sekarang')),
         TextButton(onPressed: () => _openAuth(tab: 1), child: const Text('Daftar Akun Baru')),
         OutlinedButton.icon(onPressed: _openHelpAndComplaintsWa, icon: const Icon(Icons.support_agent, color: Colors.green), label: const Text('Bantuan & Aduan (WhatsApp)')),
@@ -593,7 +615,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       const Center(child: Text('Profil Member', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy))),
       const SizedBox(height: 14),
       Row(children: [
-        Container(width: 74, height: 74, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.gold, width: 2)), clipBehavior: Clip.antiAlias, child: u.photoUrl.isNotEmpty ? Image.network(u.photoUrl, fit: BoxFit.cover) : const Icon(Icons.person, color: JpColors.navy, size: 36)),
+        Container(width: 74, height: 74, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.gold, width: 2)), clipBehavior: Clip.antiAlias, child: u.photoUrl.isNotEmpty ? Image.network(u.photoUrl, fit: BoxFit.cover) : const Icon(Icons.person, color: DashTheme.navy, size: 36)),
         const SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(u.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
@@ -625,8 +647,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       ])),
       const SizedBox(height: 12),
       Container(
-        padding: const EdgeInsets.all(14),
-        decoration: _cardDeco(r: 16),
+        padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Verifikasi Gmail (+50 Poin)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)),
           const SizedBox(height: 6),
@@ -641,7 +662,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                 style: OutlinedButton.styleFrom(backgroundColor: Colors.white, side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                 onPressed: _verifyingGoogle ? null : () async {
                   setState(() => _verifyingGoogle = true);
-                  final err = await widget.ctrl.verifyEmailWithGoogle();
+                  final err = await ctrl.verifyEmailWithGoogle();
                   if (!mounted) return;
                   setState(() => _verifyingGoogle = false);
                   if (err != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -663,25 +684,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     ]);
   }
 
-  void _showLeaderboardSheet() => showModalBottomSheet(context: context, builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Peringkat Member 2S (Top 10)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        Flexible(child: ListView.builder(shrinkWrap: true, itemCount: widget.ctrl.leaderboard.length, itemBuilder: (_, i) { final item = widget.ctrl.leaderboard[i]; return ListTile(dense: true, leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}')), title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Tier: ${item['tier']}'), trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber))); })),
-      ])));
-
-  void _showMyPointsSheet() {
-    final u = widget.ctrl.currentUser;
-    if (u == null) return _promptLogin('melihat Point Saya');
-    showModalBottomSheet(context: context, builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Point Saya: ${u.points} Poin (${u.tier})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.primary)),
-          const SizedBox(height: 8),
-          Flexible(child: widget.ctrl.pointHistories.isEmpty ? const Padding(padding: EdgeInsets.all(16), child: Text('Belum ada riwayat poin.')) : ListView.builder(shrinkWrap: true, itemCount: widget.ctrl.pointHistories.length, itemBuilder: (_, i) { final h = widget.ctrl.pointHistories[i]; return ListTile(dense: true, title: Text(h.title), trailing: Text('${h.amount >= 0 ? "+" : ""}${h.amount} pts', style: TextStyle(fontWeight: FontWeight.bold, color: h.amount >= 0 ? Colors.green : Colors.red))); })),
-        ])));
-  }
-
   Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) => Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: JpColors.navy)), if (onSeeAll != null) GestureDetector(onTap: onSeeAll, child: const Text('Lihat semua >', style: TextStyle(fontSize: 12, color: Color(0xFF1E56A0), fontWeight: FontWeight.w700)))]);
   Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color bg = DashTheme.primary}) => InkWell(onTap: onTap, child: Container(width: 34, height: 34, decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)), child: Icon(icon, color: Colors.white, size: 17)));
-  Widget _statCard(IconData icon, Color c, String val, String label) => Expanded(child: Container(padding: const EdgeInsets.symmetric(vertical: 14), decoration: _cardDeco(r: 16), child: Column(children: [CircleAvatar(radius: 17, backgroundColor: c.withValues(alpha: 0.12), child: Icon(icon, color: c, size: 18)), const SizedBox(height: 8), Text(val, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)), Text(label, style: const TextStyle(fontSize: 11, color: JpColors.navyMuted))])));
+  Widget _statCard(IconData icon, Color c, String val, String label) => Expanded(child: Container(padding: const EdgeInsets.symmetric(vertical: 14), decoration: _cardDeco(r: 16), child: Column(children: [CircleAvatar(radius: 17, backgroundColor: c.withValues(alpha: 0.12), child: Icon(icon, color: c, size: 18)), const SizedBox(height: 8), Text(val, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)), Text(label, style: const TextStyle(fontSize: 11, color: DashTheme.navyMuted))])));
 
   void _showCheckoutDialog(StoreProduct p) {
     bool usePts = true; String delivery = 'Ambil di Toko'; final voucherC = TextEditingController();
