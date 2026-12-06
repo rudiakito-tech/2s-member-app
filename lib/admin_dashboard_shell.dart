@@ -75,9 +75,13 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           children: [
             const TwoSMemberLogo(scale: 0.45),
             const SizedBox(width: 8),
-            Text(
-              'Dashboard Admin • ${widget.ctrl.currentUser?.name ?? "Kasir"}',
-              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: JpColors.navy),
+            Expanded(
+              child: Text(
+                'Dashboard Admin • ${widget.ctrl.currentUser?.name ?? "Kasir"}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: JpColors.navy),
+              ),
             ),
           ],
         ),
@@ -91,12 +95,28 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
       ),
       body: SafeArea(child: pages[_tab]),
       floatingActionButton: _tab == 1
-          ? FloatingActionButton.extended(
-              backgroundColor: JpColors.orange,
-              foregroundColor: Colors.white,
-              onPressed: _scanAndOpenNota,
-              icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('Scan QR / Nota'),
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FloatingActionButton.small(
+                  heroTag: 'admin_scan_qr_fab',
+                  backgroundColor: JpColors.navy,
+                  foregroundColor: Colors.white,
+                  tooltip: 'Scan QR Pelanggan / Nota',
+                  onPressed: _scanAndOpenNota,
+                  child: const Icon(Icons.qr_code_scanner),
+                ),
+                const SizedBox(height: 10),
+                FloatingActionButton.extended(
+                  heroTag: 'admin_add_nota_fab',
+                  backgroundColor: JpColors.orange,
+                  foregroundColor: Colors.white,
+                  onPressed: () => _openCreateNota(),
+                  icon: const Icon(Icons.note_add),
+                  label: const Text('Tambah Nota'),
+                ),
+              ],
             )
           : null,
       bottomNavigationBar: NavigationBar(
@@ -344,7 +364,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         : allSrv.where((s) => s.id.toLowerCase().contains(_searchQuery) || s.invoiceNo.toLowerCase().contains(_searchQuery) || s.fullDeviceName.toLowerCase().contains(_searchQuery) || s.customerName.toLowerCase().contains(_searchQuery) || s.customerPhone.toLowerCase().contains(_searchQuery)).toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
       children: [
         Container(
           height: 46,
@@ -361,19 +381,47 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
 
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Antrean Servis (${filtered.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
-            TextButton.icon(
-              onPressed: _scanAndOpenNota,
-              icon: const Icon(Icons.qr_code_scanner, size: 18),
-              label: const Text('Scan QR Nota'),
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: JpColors.orange,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () => _openCreateNota(),
+                  icon: const Icon(Icons.note_add, size: 18),
+                  label: const Text('Tambah Nota', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: JpColors.navy,
+                    side: const BorderSide(color: JpColors.navy, width: 1.3),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: _scanAndOpenNota,
+                  icon: const Icon(Icons.qr_code_scanner, size: 18),
+                  label: const Text('Scan QR Nota', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                ),
+              ),
             ),
           ],
         ),
+        const SizedBox(height: 14),
+
+        Text('Antrean Servis (${filtered.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 8),
 
         if (filtered.isEmpty)
