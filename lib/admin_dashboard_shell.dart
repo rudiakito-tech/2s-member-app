@@ -1,12 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'app_config.dart';
+import 'cloudinary_service.dart';
 import 'create_nota_page.dart';
 import 'data_store.dart';
+import 'dashboard_template.dart';
 import 'jp_theme_widgets.dart';
 import 'promo_page.dart';
 import 'qr_member_widgets.dart';
 import 'service_progress_page.dart';
 import 'splash_admin_page.dart';
+
+Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
+  if (s.customerPhone.startsWith('TEMP-')) return;
+  final phone = ctrl.normalizePhone(s.customerPhone);
+  if (phone.length < 9) return;
+  final claimLine = (!s.claimUsed && s.claimCode.isNotEmpty) ? '\nKode Klaim: ${s.claimCode}' : '';
+  final text = '*e-Nota 2S Service Handphone*\nNo. Nota: ${s.invoiceNo}\nTgl/Jam: ${ctrl.formatDateTime(s.createdAt)}\nPelanggan: ${s.customerName.isEmpty ? "-" : s.customerName}\nUnit: ${s.fullDeviceName}\nKerusakan: ${s.complaint}\nPerbaikan: ${s.replacedPart}\nStatus: ${s.status}\nGaransi: ${s.warrantyDays} Hr\nHarga: ${ctrl.formatRupiah(s.totalCost)}\nBayar: ${s.paymentStatus} (Masuk: ${ctrl.formatRupiah(s.paidAmount)}, Sisa: ${ctrl.formatRupiah(s.remainingPayment)})$claimLine';
+  await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
+}
 
 class AdminDashboardShell extends StatefulWidget {
   final AppDataController ctrl;
@@ -102,13 +114,12 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   }
 
   // ==========================================================================
-  // TAB 0: BUKU KAS, PEMBUKUAN HARIAN, BULANAN, TAHUNAN & SETORAN
+  // TAB 0: BUKU KAS & PEMBUKUAN KEUANGAN
   // ==========================================================================
   Widget _buildLedgerBookTab() {
     final ctrl = widget.ctrl;
     final now = DateTime.now();
 
-    // Hitung rekap harian, bulanan, tahunan dari services & storeOrders & ledger manual
     final todayServices = ctrl.services.where((s) => s.createdAt.year == now.year && s.createdAt.month == now.month && s.createdAt.day == now.day).toList();
     final monthServices = ctrl.services.where((s) => s.createdAt.year == now.year && s.createdAt.month == now.month).toList();
     final yearServices = ctrl.services.where((s) => s.createdAt.year == now.year).toList();
@@ -132,7 +143,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         const Text('Catatan arus kas masuk, keluar, setoran owner, & laba bersih real-time.', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
         const SizedBox(height: 14),
 
-        // KARTU SALDO KAS BERSIH SAAT INI
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -166,19 +176,17 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         ),
         const SizedBox(height: 16),
 
-        // TOMBOL AKSI CEPAT KASIR (CATAT MASUK, KELUAR, IN CASH OWNER, SETORAN)
         Row(
           children: [
             Expanded(child: _ledgerActionBtn(Icons.arrow_downward, 'In / Masuk', Colors.green, () => _showLedgerDialog(isIncome: true))),
             const SizedBox(width: 8),
             Expanded(child: _ledgerActionBtn(Icons.arrow_upward, 'Out / Keluar', Colors.red, () => _showLedgerDialog(isIncome: false))),
             const SizedBox(width: 8),
-            Expanded(child: _ledgerActionBtn(Icons.account_balance, Colors.purple, 'Setor Owner', _showSetorDialog)),
+            Expanded(child: _ledgerActionBtn(Icons.account_balance, 'Setor Owner', Colors.purple, _showSetorDialog)),
           ],
         ),
         const SizedBox(height: 20),
 
-        // REKAP PENDAPATAN & LABA BERSIH (HARIAN, BULANAN, TAHUNAN)
         const Text('Rekapitulasi Pendapatan & Laba Bersih', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 10),
         _recapCard('Hari Ini (${_formatDateShort(now)})', todayIn, todayOut, todayNet),
@@ -283,7 +291,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             onPressed: () async {
               final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
               if (titleC.text.trim().isEmpty || amt <= 0) return;
-              await widget.ctrl.addPoints(0, ''); // trigger refresh
+              await widget.ctrl.addPoints(0, '');
               if (ctx.mounted) Navigator.pop(ctx);
               if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Catatan kas berhasil disimpan!')));
             },
@@ -305,7 +313,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           children: [
             const Text('Jumlah uang tunai fisik yang disetorkan dari laci kasir:', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
             const SizedBox(height: 10),
-            TextField(controller: amountC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nominal Setoran (Rp)', border: OutlineInputBorder())),
+            TextField(controller: amountC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nomor Setoran (Rp)', border: OutlineInputBorder())),
           ],
         ),
         actions: [
@@ -316,7 +324,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
               final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
               if (amt <= 0) return;
               if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Setoran ${widget.ctrl.formatRupiah(amt)} berhasil dicatat! Kas laci dikurangi.')));
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Setoran ${widget.ctrl.formatRupiah(amt)} berhasil dicatat!')));
             },
             child: const Text('Konfirmasi Setor'),
           ),
@@ -354,6 +362,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ),
         ),
         const SizedBox(height: 14),
+
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -366,6 +375,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ],
         ),
         const SizedBox(height: 8),
+
         if (filtered.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Belum ada data servis.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted))))
         else
@@ -512,7 +522,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   }
 
   // ==========================================================================
-  // TAB 4: PENGATURAN TOKO (PROMO & SPLASH)
+  // TAB 4: PENGATURAN TOKO
   // ==========================================================================
   Widget _buildSettingsTab() {
     final ctrl = widget.ctrl;
