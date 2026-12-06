@@ -773,6 +773,84 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     ]);
   }
 
+  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w900,
+            color: DashTheme.textDark,
+          ),
+        ),
+        if (onSeeAll != null)
+          GestureDetector(
+            onTap: onSeeAll,
+            child: const Text(
+              'Lihat Semua >',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: DashTheme.primary,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color? bg}) {
+    final color = bg ?? DashTheme.primary;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: onTap == null ? 0.45 : 1.0),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: Colors.white, size: 18),
+      ),
+    );
+  }
+
+  Widget _statCard(IconData icon, Color color, String value, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: _cardDeco(r: 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 4),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                color: DashTheme.textDark,
+              ),
+            ),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: DashTheme.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showCheckoutDialog(StoreProduct p) {
     bool usePts = true; String delivery = 'Ambil di Toko'; final voucherC = TextEditingController();
     showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) => AlertDialog(
@@ -787,4 +865,3 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     )));
   }
 }
-// AKHIR FILE dashboard_template.dart
