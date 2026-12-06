@@ -187,6 +187,24 @@ class StoreOrder {
   StoreOrder({required this.id, required this.orderNo, required this.customerPhone, required this.customerName, required this.productName, required this.finalTotal, this.pointsUsed = 0, this.voucherCode = '', required this.deliveryType, required this.status, required this.createdAt});
 }
 
+class CashLedgerItem {
+  final String id, title, type; // 'IN' (masuk), 'OUT' (keluar), 'OWNER' (in owner), 'SETOR' (setor ke owner)
+  final int amount;
+  final String category; // 'Servis', 'Store', 'Gaji', 'Operasional', 'Sparepart', 'Setoran'
+  final String note;
+  final DateTime createdAt;
+
+  CashLedgerItem({
+    required this.id,
+    required this.title,
+    required this.type,
+    required this.amount,
+    required this.category,
+    this.note = '',
+    required this.createdAt,
+  });
+}
+
 class PointHistory {
   final String title;
   final int amount;
