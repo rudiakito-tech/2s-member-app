@@ -100,7 +100,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Wrap(children: [
-            ListTile(leading: const Icon(Icons.qr_code_2, color: JpColors.navy), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
+            ListTile(leading: const Icon(Icons.qr_code_2, color: DashTheme.textDark), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
             ListTile(leading: const Icon(Icons.group_add, color: Colors.purple), title: const Text('Program Afiliasi (Komisi 10%)'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.casino, color: Colors.red), title: const Text('Mini Game Spin & Win'), onTap: () { Navigator.pop(ctx); setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); }),
           ]),
@@ -129,12 +129,12 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         context,
         MaterialPageRoute(
           builder: (_) => const AllServicesMenuPage(
-            bgColor: JpColors.creamBg,
-            primaryColor: JpColors.orange,
-            cardColor: Colors.white,
+            bgColor: DashTheme.bg,
+            primaryColor: DashTheme.primary,
+            cardColor: DashTheme.card,
             borderColor: DashTheme.border,
-            textDark: JpColors.navy,
-            textMuted: JpColors.navyMuted,
+            textDark: DashTheme.textDark,
+            textMuted: DashTheme.textMuted,
           ),
         ),
       );
@@ -150,6 +150,72 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     if (id == 'checkin_misi') return setState(() { _selectedCategory = 'Misi'; _navIndex = 1; });
     if (id == 'peringkat') return _showLeaderboardSheet();
     if (id == 'point_saya') return _showMyPointsSheet();
+  }
+
+  void _showLeaderboardSheet() => showModalBottomSheet(
+        context: context,
+        builder: (_) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Peringkat Member 2S (Top 10)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: widget.ctrl.leaderboard.length,
+                  itemBuilder: (_, i) {
+                    final item = widget.ctrl.leaderboard[i];
+                    return ListTile(
+                      dense: true,
+                      leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}')),
+                      title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text('Tier: ${item['tier']}'),
+                      trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber)),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  void _showMyPointsSheet() {
+    final u = widget.ctrl.currentUser;
+    if (u == null) return _promptLogin('melihat Point Saya');
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Point Saya: ${u.points} Poin (${u.tier})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.primary)),
+            const SizedBox(height: 8),
+            Flexible(
+              child: widget.ctrl.pointHistories.isEmpty
+                  ? const Padding(padding: EdgeInsets.all(16), child: Text('Belum ada riwayat poin.'))
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: widget.ctrl.pointHistories.length,
+                      itemBuilder: (_, i) {
+                        final h = widget.ctrl.pointHistories[i];
+                        return ListTile(
+                          dense: true,
+                          title: Text(h.title),
+                          trailing: Text('${h.amount >= 0 ? "+" : ""}${h.amount} pts', style: TextStyle(fontWeight: FontWeight.bold, color: h.amount >= 0 ? Colors.green : Colors.red)),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _handleSmartBack(bool didPop, dynamic result) {
@@ -223,8 +289,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                 boxShadow: [BoxShadow(color: JpColors.orange.withValues(alpha: 0.4), blurRadius: 10, offset: const Offset(0, 3))],
               ),
               child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(Icons.workspace_premium, color: JpColors.navy, size: 16),
-                Text('2S', style: TextStyle(color: JpColors.navy, fontWeight: FontWeight.w900, fontSize: 13.5, height: 1.0)),
+                Icon(Icons.workspace_premium, color: DashTheme.textDark, size: 16),
+                Text('2S', style: TextStyle(color: DashTheme.textDark, fontWeight: FontWeight.w900, fontSize: 13.5, height: 1.0)),
               ]),
             ),
           ),
@@ -240,9 +306,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         child: SizedBox(
           width: 60,
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(active ? activeIcon : icon, color: active ? DashTheme.primary : JpColors.navy, size: 23),
+            Icon(active ? activeIcon : icon, color: active ? DashTheme.primary : DashTheme.textDark, size: 23),
             const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 10.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: active ? DashTheme.primary : JpColors.navy)),
+            Text(label, style: TextStyle(fontSize: 10.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: active ? DashTheme.primary : DashTheme.textDark)),
           ]),
         ),
       );
@@ -272,8 +338,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                   decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: JpColors.gold, width: 2.5), color: Colors.white),
                   clipBehavior: Clip.antiAlias,
                   child: (u?.photoUrl ?? '').isNotEmpty
-                      ? Image.network(u!.photoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.person, color: JpColors.navy, size: 30))
-                      : const Icon(Icons.person, color: JpColors.navy, size: 30),
+                      ? Image.network(u!.photoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.person, color: DashTheme.textDark, size: 30))
+                      : const Icon(Icons.person, color: DashTheme.textDark, size: 30),
                 ),
                 if (u != null) Positioned(top: -10, left: -4, child: JpTierCrown(tier: u.tier, size: 22)),
               ]),
@@ -281,14 +347,14 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(color: JpColors.gold, borderRadius: BorderRadius.circular(10)),
-                child: Text(u == null ? 'Mode Tamu' : '${u.tier} Member', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                child: Text(u == null ? 'Mode Tamu' : '${u.tier} Member', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
               ),
             ]),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Flexible(child: Text(u?.name ?? 'Tamu 2S Member', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: JpColors.navy))),
+                  Flexible(child: Text(u?.name ?? 'Tamu 2S Member', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
                   if (u?.isWaVerified == true) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.verified, color: Color(0xFF2D8CFF), size: 17)),
                 ]),
                 if (u != null) ...[
@@ -325,8 +391,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                 child: Column(children: [
                   u != null
                       ? QrImageView(data: '2SMEMBER|${u.phone}', version: QrVersions.auto, size: 42, padding: EdgeInsets.zero)
-                      : const Icon(Icons.qr_code_2, size: 40, color: JpColors.navy),
-                  const Text('QR Profil', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: JpColors.navy)),
+                      : const Icon(Icons.qr_code_2, size: 40, color: DashTheme.textDark),
+                  const Text('QR Profil', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
                 ]),
               ),
             ),
@@ -430,7 +496,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       decoration: _cardDeco(),
       child: InkWell(
         borderRadius: BorderRadius.circular(DashTheme.cardRadius),
-        onTap: () => _openServiceDetailOrEdit(s),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceDetailPage(ctrl: widget.ctrl, order: s))),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(children: [
@@ -439,13 +505,13 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(10), border: Border.all(color: DashTheme.border)),
               clipBehavior: Clip.antiAlias,
               child: s.beforePhotoUrl.isNotEmpty
-                  ? Image.network(s.beforePhotoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.smartphone, color: JpColors.navy))
-                  : const Icon(Icons.smartphone_rounded, color: JpColors.navy),
+                  ? Image.network(s.beforePhotoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.smartphone, color: DashTheme.textDark))
+                  : const Icon(Icons.smartphone_rounded, color: DashTheme.textDark),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.fullDeviceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)),
+                Text(s.fullDeviceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: DashTheme.textDark)),
                 Text(s.replacedPart, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
                 Text('No. ${s.invoiceNo} • ${widget.ctrl.formatDateTime(s.createdAt).split("•").first.trim()}', style: const TextStyle(fontSize: 10.5, color: DashTheme.textMuted)),
               ]),
@@ -482,7 +548,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('Voucher & Store', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
+          const Text('Voucher & Store', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
         ]),
         const SizedBox(height: 10),
         Container(
@@ -506,7 +572,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   CircleAvatar(radius: 16, backgroundColor: col.withValues(alpha: 0.13), child: Icon(c['icon'] as IconData, color: col, size: 18)),
                   const SizedBox(height: 5),
-                  Text(label, style: TextStyle(fontSize: 11, fontWeight: sel ? FontWeight.w800 : FontWeight.w600, color: JpColors.navy)),
+                  Text(label, style: TextStyle(fontSize: 11, fontWeight: sel ? FontWeight.w800 : FontWeight.w600, color: DashTheme.textDark)),
                 ]),
               ),
             );
@@ -612,10 +678,10 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     }
 
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 28), children: [
-      const Center(child: Text('Profil Member', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy))),
+      const Center(child: Text('Profil Member', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
       const SizedBox(height: 14),
       Row(children: [
-        Container(width: 74, height: 74, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.gold, width: 2)), clipBehavior: Clip.antiAlias, child: u.photoUrl.isNotEmpty ? Image.network(u.photoUrl, fit: BoxFit.cover) : const Icon(Icons.person, color: DashTheme.navy, size: 36)),
+        Container(width: 74, height: 74, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.gold, width: 2)), clipBehavior: Clip.antiAlias, child: u.photoUrl.isNotEmpty ? Image.network(u.photoUrl, fit: BoxFit.cover) : const Icon(Icons.person, color: DashTheme.textDark, size: 36)),
         const SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(u.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
@@ -647,32 +713,50 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       ])),
       const SizedBox(height: 12),
       Container(
-        padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Verifikasi Gmail (+50 Poin)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)),
-          const SizedBox(height: 6),
-          if (u.isEmailVerified && u.email.isNotEmpty)
-            Row(children: [const Icon(Icons.check_circle, color: Color(0xFF1E8E3E), size: 20), const SizedBox(width: 8), Expanded(child: Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Color(0xFF1E8E3E), fontWeight: FontWeight.w800, fontSize: 13)))])
-          else ...[
-            const Text('Tekan tombol di bawah untuk verifikasi akun Gmail Anda via Google Sign-In secara instan.', style: TextStyle(fontSize: 12, color: DashTheme.textMuted)),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity, height: 44,
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(backgroundColor: Colors.white, side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                onPressed: _verifyingGoogle ? null : () async {
-                  setState(() => _verifyingGoogle = true);
-                  final err = await ctrl.verifyEmailWithGoogle();
-                  if (!mounted) return;
-                  setState(() => _verifyingGoogle = false);
-                  if (err != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                  else ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Selamat! Akun Gmail Anda berhasil diverifikasi (+50 Poin).')));
-                },
-                child: _verifyingGoogle ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Row(mainAxisAlignment: MainAxisAlignment.center, children: const [Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFDB4437))), SizedBox(width: 8), Text('Verifikasi dengan Gmail / Google', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: JpColors.navy))]),
+        padding: const EdgeInsets.all(14),
+        decoration: _cardDeco(r: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Verifikasi Gmail (+50 Poin)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: DashTheme.textDark)),
+            const SizedBox(height: 6),
+            if (u.isEmailVerified && u.email.isNotEmpty)
+              Row(
+                children: [
+                  const Icon(Icons.check_circle, color: Color(0xFF1E8E3E), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Color(0xFF1E8E3E), fontWeight: FontWeight.w800, fontSize: 13)),
+                  ),
+                ],
+              )
+            else ...[
+              const Text('Tekan tombol di bawah untuk verifikasi akun Gmail Anda via Google Sign-In secara instan.', style: TextStyle(fontSize: 12, color: DashTheme.textMuted)),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity, height: 44,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: _verifyingGoogle
+                      ? null
+                      : () async {
+                          setState(() => _verifyingGoogle = true);
+                          final err = await widget.ctrl.verifyEmailWithGoogle();
+                          if (!mounted) return;
+                          setState(() => _verifyingGoogle = false);
+                          if (err != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                          else ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Selamat! Akun Gmail Anda berhasil diverifikasi (+50 Poin).')));
+                        },
+                  child: _verifyingGoogle ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Row(mainAxisAlignment: MainAxisAlignment.center, children: const [Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFDB4437))), SizedBox(width: 8), Text('Verifikasi dengan Gmail / Google', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: DashTheme.textDark))]),
+                ),
               ),
-            ),
+            ],
           ],
-        ]),
+        ),
       ),
       const SizedBox(height: 16),
       const Text('Peringkat Member (Top 10)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
@@ -684,9 +768,25 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     ]);
   }
 
-  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) => Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: JpColors.navy)), if (onSeeAll != null) GestureDetector(onTap: onSeeAll, child: const Text('Lihat semua >', style: TextStyle(fontSize: 12, color: Color(0xFF1E56A0), fontWeight: FontWeight.w700)))]);
+  void _showLeaderboardSheet() => showModalBottomSheet(context: context, builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Peringkat Member 2S (Top 10)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 10),
+        Flexible(child: ListView.builder(shrinkWrap: true, itemCount: widget.ctrl.leaderboard.length, itemBuilder: (_, i) { final item = widget.ctrl.leaderboard[i]; return ListTile(dense: true, leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}')), title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Tier: ${item['tier']}'), trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber))); })),
+      ])));
+
+  void _showMyPointsSheet() {
+    final u = widget.ctrl.currentUser;
+    if (u == null) return _promptLogin('melihat Point Saya');
+    showModalBottomSheet(context: context, builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Point Saya: ${u.points} Poin (${u.tier})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.primary)),
+          const SizedBox(height: 8),
+          Flexible(child: widget.ctrl.pointHistories.isEmpty ? const Padding(padding: EdgeInsets.all(16), child: Text('Belum ada riwayat poin.')) : ListView.builder(shrinkWrap: true, itemCount: widget.ctrl.pointHistories.length, itemBuilder: (_, i) { final h = widget.ctrl.pointHistories[i]; return ListTile(dense: true, title: Text(h.title), trailing: Text('${h.amount >= 0 ? "+" : ""}${h.amount} pts', style: TextStyle(fontWeight: FontWeight.bold, color: h.amount >= 0 ? Colors.green : Colors.red))); })),
+        ])));
+  }
+
+  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) => Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: DashTheme.textDark)), if (onSeeAll != null) GestureDetector(onTap: onSeeAll, child: const Text('Lihat semua >', style: TextStyle(fontSize: 12, color: Color(0xFF1E56A0), fontWeight: FontWeight.w700)))]);
   Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color bg = DashTheme.primary}) => InkWell(onTap: onTap, child: Container(width: 34, height: 34, decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)), child: Icon(icon, color: Colors.white, size: 17)));
-  Widget _statCard(IconData icon, Color c, String val, String label) => Expanded(child: Container(padding: const EdgeInsets.symmetric(vertical: 14), decoration: _cardDeco(r: 16), child: Column(children: [CircleAvatar(radius: 17, backgroundColor: c.withValues(alpha: 0.12), child: Icon(icon, color: c, size: 18)), const SizedBox(height: 8), Text(val, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)), Text(label, style: const TextStyle(fontSize: 11, color: DashTheme.navyMuted))])));
+  Widget _statCard(IconData icon, Color c, String val, String label) => Expanded(child: Container(padding: const EdgeInsets.symmetric(vertical: 14), decoration: _cardDeco(r: 16), child: Column(children: [CircleAvatar(radius: 17, backgroundColor: c.withValues(alpha: 0.12), child: Icon(icon, color: c, size: 18)), const SizedBox(height: 8), Text(val, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: DashTheme.textDark)), Text(label, style: const TextStyle(fontSize: 11, color: DashTheme.textMuted))])));
 
   void _showCheckoutDialog(StoreProduct p) {
     bool usePts = true; String delivery = 'Ambil di Toko'; final voucherC = TextEditingController();
@@ -700,6 +800,33 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () async { final msg = await widget.ctrl.checkoutProduct(p, usePoints: usePts, voucherCode: voucherC.text, deliveryType: delivery); if (ctx.mounted) Navigator.pop(ctx); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg))); }, child: const Text('Konfirmasi Beli'))],
     )));
+  }
+
+  void _showAddProductDialog() {
+    final nameC = TextEditingController(), catC = TextEditingController(text: 'Aksesoris'), priceC = TextEditingController(text: '50000'), discC = TextEditingController(text: '10'), stockC = TextEditingController(text: '10');
+    String photoUrl = ''; bool uploading = false;
+    showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) => AlertDialog(
+      title: const Text('Tambah Produk Store'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Produk')),
+        TextField(controller: catC, decoration: const InputDecoration(labelText: 'Kategori')),
+        TextField(controller: priceC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga (Rp)')),
+        TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Diskon (%)')),
+        TextField(controller: stockC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok')),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: uploading ? null : () async { setDlg(() => uploading = true); final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products'); if (ctx.mounted) setDlg(() { uploading = false; if (res?.url != null) photoUrl = res!.url!; }); }, icon: const Icon(Icons.image), label: Text(photoUrl.isEmpty ? 'Upload Foto Produk' : 'Foto OK')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(onPressed: uploading ? null : () async { if (nameC.text.trim().isEmpty) return; await widget.ctrl.addProduct(name: nameC.text, category: catC.text, price: int.tryParse(priceC.text) ?? 50000, discountPercent: int.tryParse(discC.text) ?? 0, stock: int.tryParse(stockC.text) ?? 10, photoUrl: photoUrl); if (ctx.mounted) Navigator.pop(ctx); }, child: const Text('Simpan'))],
+    )));
+  }
+
+  void _showAddVoucherDialog() {
+    final codeC = TextEditingController(), discC = TextEditingController(text: '15000'), minC = TextEditingController(text: '50000');
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Buat Voucher Diskon'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher')), TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)')), TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min. Belanja (Rp)'))]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(onPressed: () async { if (codeC.text.trim().isEmpty) return; await widget.ctrl.addVoucher(code: codeC.text, discountAmount: int.tryParse(discC.text) ?? 10000, minSpend: int.tryParse(minC.text) ?? 0); if (ctx.mounted) Navigator.pop(ctx); }, child: const Text('Simpan'))],
+    ));
   }
 }
 // AKHIR FILE dashboard_template.dart
