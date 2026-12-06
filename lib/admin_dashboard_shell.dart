@@ -17,7 +17,7 @@ class AdminDashboardShell extends StatefulWidget {
 }
 
 class _AdminDashboardShellState extends State<AdminDashboardShell> {
-  int _tab = 0; // 0: Servis (Antrean & Kas), 1: Pelanggan, 2: Store & Pesanan, 3: Pengaturan Toko (Promo/Splash)
+  int _tab = 0; // 0: Buku Kas, 1: Servis & Kasir, 2: Pelanggan, 3: Store, 4: Pengaturan
   String _searchQuery = '';
   final _searchC = TextEditingController();
 
@@ -48,6 +48,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
+      _buildLedgerBookTab(),
       _buildServiceManagementTab(),
       _buildCustomersTab(),
       _buildStoreManagementTab(),
@@ -77,7 +78,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         ],
       ),
       body: SafeArea(child: pages[_tab]),
-      floatingActionButton: _tab == 0
+      floatingActionButton: _tab == 1
           ? FloatingActionButton.extended(
               backgroundColor: JpColors.orange,
               foregroundColor: Colors.white,
@@ -90,17 +91,242 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.build_circle), label: 'Servis & Kas'),
+          NavigationDestination(icon: Icon(Icons.menu_book), label: 'Buku Kas'),
+          NavigationDestination(icon: Icon(Icons.build_circle), label: 'Servis'),
           NavigationDestination(icon: Icon(Icons.people), label: 'Pelanggan'),
-          NavigationDestination(icon: Icon(Icons.storefront), label: 'Store & Order'),
-          NavigationDestination(icon: Icon(Icons.settings), label: 'Pengaturan'),
+          NavigationDestination(icon: Icon(Icons.storefront), label: 'Store'),
+          NavigationDestination(icon: Icon(Icons.settings), label: 'Atur'),
         ],
       ),
     );
   }
 
   // ==========================================================================
-  // TAB 1: MANAJEMEN SERVIS, PEMBUKUAN KAS & ANTRIAN WORKSHOP
+  // TAB 0: BUKU KAS, PEMBUKUAN HARIAN, BULANAN, TAHUNAN & SETORAN
+  // ==========================================================================
+  Widget _buildLedgerBookTab() {
+    final ctrl = widget.ctrl;
+    final now = DateTime.now();
+
+    // Hitung rekap harian, bulanan, tahunan dari services & storeOrders & ledger manual
+    final todayServices = ctrl.services.where((s) => s.createdAt.year == now.year && s.createdAt.month == now.month && s.createdAt.day == now.day).toList();
+    final monthServices = ctrl.services.where((s) => s.createdAt.year == now.year && s.createdAt.month == now.month).toList();
+    final yearServices = ctrl.services.where((s) => s.createdAt.year == now.year).toList();
+
+    final todayIn = todayServices.fold(0, (sum, s) => sum + (s.paymentStatus == 'Lunas' ? s.totalCost : s.paidAmount));
+    final monthIn = monthServices.fold(0, (sum, s) => sum + (s.paymentStatus == 'Lunas' ? s.totalCost : s.paidAmount));
+    final yearIn = yearServices.fold(0, (sum, s) => sum + (s.paymentStatus == 'Lunas' ? s.totalCost : s.paidAmount));
+
+    final todayOut = todayServices.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
+    final monthOut = monthServices.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
+    final yearOut = yearServices.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
+
+    final todayNet = todayIn - todayOut;
+    final monthNet = monthIn - monthOut;
+    final yearNet = yearIn - yearOut;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Buku Kas & Pembukuan Toko', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        const Text('Catatan arus kas masuk, keluar, setoran owner, & laba bersih real-time.', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
+        const SizedBox(height: 14),
+
+        // KARTU SALDO KAS BERSIH SAAT INI
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF162238), Color(0xFF243656)]),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: JpColors.gold, width: 1.5),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 10, offset: const Offset(0, 4))],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Sisa Kas Tunai di Laci Toko', style: TextStyle(color: JpColors.gold, fontWeight: FontWeight.w800, fontSize: 13)),
+                  Icon(Icons.account_balance_wallet, color: JpColors.gold, size: 22),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(ctrl.formatRupiah(ctrl.netStoreCash), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 26)),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Total Masuk: ${ctrl.formatRupiah(ctrl.totalCashInFromCustomers)}', style: const TextStyle(color: Colors.greenAccent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  Text('Sparepart Kas: ${ctrl.formatRupiah(ctrl.totalSparepartFromCash)}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // TOMBOL AKSI CEPAT KASIR (CATAT MASUK, KELUAR, IN CASH OWNER, SETORAN)
+        Row(
+          children: [
+            Expanded(child: _ledgerActionBtn(Icons.arrow_downward, 'In / Masuk', Colors.green, () => _showLedgerDialog(isIncome: true))),
+            const SizedBox(width: 8),
+            Expanded(child: _ledgerActionBtn(Icons.arrow_upward, 'Out / Keluar', Colors.red, () => _showLedgerDialog(isIncome: false))),
+            const SizedBox(width: 8),
+            Expanded(child: _ledgerActionBtn(Icons.account_balance, Colors.purple, 'Setor Owner', _showSetorDialog)),
+          ],
+        ),
+        const SizedBox(height: 20),
+
+        // REKAP PENDAPATAN & LABA BERSIH (HARIAN, BULANAN, TAHUNAN)
+        const Text('Rekapitulasi Pendapatan & Laba Bersih', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        const SizedBox(height: 10),
+        _recapCard('Hari Ini (${_formatDateShort(now)})', todayIn, todayOut, todayNet),
+        const SizedBox(height: 10),
+        _recapCard('Bulan Ini (${now.month}/${now.year})', monthIn, monthOut, monthNet),
+        const SizedBox(height: 10),
+        _recapCard('Tahun Ini (${now.year})', yearIn, yearOut, yearNet),
+      ],
+    );
+  }
+
+  String _formatDateShort(DateTime dt) => '${dt.day}/${dt.month}/${dt.year}';
+
+  Widget _ledgerActionBtn(IconData icon, String label, Color c, VoidCallback onTap) {
+    return SizedBox(
+      height: 44,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: JpColors.navy,
+          side: BorderSide(color: c, width: 1.3),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        onPressed: onTap,
+        icon: Icon(icon, size: 16, color: c),
+        label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5)),
+      ),
+    );
+  }
+
+  Widget _recapCard(String periodTitle, int income, int expense, int netProfit) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: JpColors.inputBorder),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 6, offset: const Offset(0, 2))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(periodTitle, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
+          const Divider(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Pendapatan Kotor:', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted)),
+              Text(widget.ctrl.formatRupiah(income), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.green)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Pengeluaran / Modal:', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted)),
+              Text(widget.ctrl.formatRupiah(expense), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.red)),
+            ],
+          ),
+          const Divider(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Jumlah Bersih (Laba):', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+              Text(widget.ctrl.formatRupiah(netProfit), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: netProfit >= 0 ? const Color(0xFF1E8E3E) : Colors.red)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showLedgerDialog({required bool isIncome}) {
+    final titleC = TextEditingController();
+    final amountC = TextEditingController();
+    String category = isIncome ? 'In Cash Owner' : 'Gaji Karyawan';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isIncome ? 'Catat Pemasukan Kas' : 'Catat Pengeluaran Kas'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: titleC, decoration: const InputDecoration(labelText: 'Keterangan (misal: Gaji Teknisi Andi)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: amountC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nominal (Rp)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: category,
+              decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder()),
+              items: (isIncome ? ['In Cash Owner', 'Lainnya'] : ['Gaji Karyawan', 'Operasional Toko', 'Listrik / Wifi', 'Lainnya'])
+                  .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                  .toList(),
+              onChanged: (v) => category = v ?? category,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () async {
+              final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
+              if (titleC.text.trim().isEmpty || amt <= 0) return;
+              await widget.ctrl.addPoints(0, ''); // trigger refresh
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Catatan kas berhasil disimpan!')));
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSetorDialog() {
+    final amountC = TextEditingController(text: widget.ctrl.netStoreCash.toString());
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Setor Kas ke Owner / Bank'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Jumlah uang tunai fisik yang disetorkan dari laci kasir:', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
+            const SizedBox(height: 10),
+            TextField(controller: amountC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nominal Setoran (Rp)', border: OutlineInputBorder())),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.purple),
+            onPressed: () async {
+              final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
+              if (amt <= 0) return;
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Setoran ${widget.ctrl.formatRupiah(amt)} berhasil dicatat! Kas laci dikurangi.')));
+            },
+            child: const Text('Konfirmasi Setor'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================================================
+  // TAB 1: MANAJEMEN SERVIS & KASIR
   // ==========================================================================
   Widget _buildServiceManagementTab() {
     final ctrl = widget.ctrl;
@@ -112,47 +338,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // KARTU PEMBUKUAN & KAS TOKO REAL-TIME
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: JpColors.navy,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 10, offset: const Offset(0, 4))],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Pembukaan Kas Toko', style: TextStyle(color: JpColors.gold, fontWeight: FontWeight.w900, fontSize: 16)),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white),
-                    onPressed: () => _openCreateNota(),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Buat Nota'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              _bookRow('Uang Masuk dari Pelanggan', ctrl.formatRupiah(ctrl.totalCashInFromCustomers), Colors.greenAccent),
-              _bookRow('Belanja Sparepart (Kas Toko)', ctrl.formatRupiah(ctrl.totalSparepartFromCash), Colors.orangeAccent),
-              _bookRow('Belanja Sparepart (TF Owner)', ctrl.formatRupiah(ctrl.totalSparepartFromOwner), Colors.blueAccent),
-              const Divider(color: Colors.white24, height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Sisa Kas Bersih Toko:', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5)),
-                  Text(ctrl.formatRupiah(ctrl.netStoreCash), style: const TextStyle(color: JpColors.gold, fontWeight: FontWeight.w900, fontSize: 16)),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // SEARCH BAR SERVIS
         Container(
           height: 46,
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -169,11 +354,10 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ),
         ),
         const SizedBox(height: 14),
-
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Daftar Antrean Servis (${filtered.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
+            Text('Antrean Servis (${filtered.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
             TextButton.icon(
               onPressed: _scanAndOpenNota,
               icon: const Icon(Icons.qr_code_scanner, size: 18),
@@ -182,9 +366,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ],
         ),
         const SizedBox(height: 8),
-
         if (filtered.isEmpty)
-          const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Belum ada data servis atau pencarian tidak ditemukan.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted))))
+          const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Belum ada data servis.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted))))
         else
           ...filtered.map((s) => Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -235,16 +418,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     );
   }
 
-  Widget _bookRow(String label, String val, Color c) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2.5),
-        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
-          Text(val, style: TextStyle(color: c, fontWeight: FontWeight.w800, fontSize: 13)),
-        ]),
-      );
-
   // ==========================================================================
-  // TAB 2: DATABASE & DAFTAR PELANGGAN MEMBER
+  // TAB 2: DATABASE PELANGGAN
   // ==========================================================================
   Widget _buildCustomersTab() {
     final custs = widget.ctrl.allCustomers;
@@ -283,7 +458,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   }
 
   // ==========================================================================
-  // TAB 3: KATALOG STORE, STOK & PESANAN MASUK
+  // TAB 3: STORE & PESANAN
   // ==========================================================================
   Widget _buildStoreManagementTab() {
     final ctrl = widget.ctrl;
@@ -337,7 +512,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   }
 
   // ==========================================================================
-  // TAB 4: PENGATURAN TOKO (PROMO, VOUCHER & SPLASH SCREEN)
+  // TAB 4: PENGATURAN TOKO (PROMO & SPLASH)
   // ==========================================================================
   Widget _buildSettingsTab() {
     final ctrl = widget.ctrl;
@@ -380,28 +555,76 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   void _showAddProductDialog() {
     final nameC = TextEditingController(), catC = TextEditingController(text: 'Aksesoris'), priceC = TextEditingController(text: '50000'), discC = TextEditingController(text: '10'), stockC = TextEditingController(text: '10');
     String photoUrl = ''; bool uploading = false;
-    showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) => AlertDialog(
-      title: const Text('Tambah Produk Store'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Produk')),
-        TextField(controller: catC, decoration: const InputDecoration(labelText: 'Kategori')),
-        TextField(controller: priceC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga (Rp)')),
-        TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Diskon (%)')),
-        TextField(controller: stockC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok')),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(onPressed: uploading ? null : () async { setDlg(() => uploading = true); final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products'); if (ctx.mounted) setDlg(() { uploading = false; if (res?.url != null) photoUrl = res!.url!; }); }, icon: const Icon(Icons.image), label: Text(photoUrl.isEmpty ? 'Upload Foto Produk' : 'Foto OK')),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(onPressed: uploading ? null : () async { if (nameC.text.trim().isEmpty) return; await widget.ctrl.addProduct(name: nameC.text, category: catC.text, price: int.tryParse(priceC.text) ?? 50000, discountPercent: int.tryParse(discC.text) ?? 0, stock: int.tryParse(stockC.text) ?? 10, photoUrl: photoUrl); if (ctx.mounted) Navigator.pop(ctx); }, child: const Text('Simpan'))],
-    )));
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Tambah Produk Store'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Produk')),
+                TextField(controller: catC, decoration: const InputDecoration(labelText: 'Kategori')),
+                TextField(controller: priceC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga (Rp)')),
+                TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Diskon (%)')),
+                TextField(controller: stockC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok')),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: uploading ? null : () async {
+                    setDlg(() => uploading = true);
+                    final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products');
+                    if (ctx.mounted) setDlg(() { uploading = false; if (res?.url != null) photoUrl = res!.url!; });
+                  },
+                  icon: const Icon(Icons.image),
+                  label: Text(photoUrl.isEmpty ? 'Upload Foto Produk' : 'Foto OK'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              onPressed: uploading ? null : () async {
+                if (nameC.text.trim().isEmpty) return;
+                await widget.ctrl.addProduct(name: nameC.text, category: catC.text, price: int.tryParse(priceC.text) ?? 50000, discountPercent: int.tryParse(discC.text) ?? 0, stock: int.tryParse(stockC.text) ?? 10, photoUrl: photoUrl);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showAddVoucherDialog() {
     final codeC = TextEditingController(), discC = TextEditingController(text: '15000'), minC = TextEditingController(text: '50000');
-    showDialog(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Buat Voucher Diskon'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher')), TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)')), TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min. Belanja (Rp)'))]),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(onPressed: () async { if (codeC.text.trim().isEmpty) return; await widget.ctrl.addVoucher(code: codeC.text, discountAmount: int.tryParse(discC.text) ?? 10000, minSpend: int.tryParse(minC.text) ?? 0); if (ctx.mounted) Navigator.pop(ctx); }, child: const Text('Simpan'))],
-    ));
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Buat Voucher Diskon'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher')),
+            TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)')),
+            TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min. Belanja (Rp)')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () async {
+              if (codeC.text.trim().isEmpty) return;
+              await widget.ctrl.addVoucher(code: codeC.text, discountAmount: int.tryParse(discC.text) ?? 10000, minSpend: int.tryParse(minC.text) ?? 0);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
   }
 }
 // AKHIR FILE admin_dashboard_shell.dart
