@@ -100,7 +100,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Wrap(children: [
-            ListTile(leading: const Icon(Icons.qr_code_2, color: DashTheme.textDark), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
+            ListTile(leading: const Icon(Icons.qr_code_2, color: JpColors.navy), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
             ListTile(leading: const Icon(Icons.group_add, color: Colors.purple), title: const Text('Program Afiliasi (Komisi 10%)'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.casino, color: Colors.red), title: const Text('Mini Game Spin & Win'), onTap: () { Navigator.pop(ctx); setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); }),
           ]),
@@ -123,69 +123,45 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     await launchUrl(Uri.parse('https://wa.me/${AppConfig.businessWaNumber}?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _handleMenuTap(String id) async {
-    if (id == 'lainnya') {
-      final picked = await Navigator.push<String>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const AllServicesMenuPage(
-            bgColor: DashTheme.bg,
-            primaryColor: DashTheme.primary,
-            cardColor: DashTheme.card,
-            borderColor: DashTheme.border,
-            textDark: DashTheme.textDark,
-            textMuted: DashTheme.textMuted,
-          ),
-        ),
-      );
-      if (mounted && picked != null) await _handleMenuTap(picked);
-      return;
-    }
-    if (id == 'service') { Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: widget.ctrl))); return; }
-    if (id == 'lokasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage())); return; }
-    if (id == 'affiliasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); return; }
-    if (id == 'voucher') return setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; });
-    if (id == 'store') return setState(() { _selectedCategory = 'Semua'; _navIndex = 1; });
-    if (id == 'mini_game') return setState(() { _selectedCategory = 'Game'; _navIndex = 1; });
-    if (id == 'checkin_misi') return setState(() { _selectedCategory = 'Misi'; _navIndex = 1; });
-    if (id == 'peringkat') return _showLeaderboardSheet();
-    if (id == 'point_saya') return _showMyPointsSheet();
-  }
-
-  void _showLeaderboardSheet() => showModalBottomSheet(
-        context: context,
-        builder: (_) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Peringkat Member 2S (Top 10)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 10),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: widget.ctrl.leaderboard.length,
-                  itemBuilder: (_, i) {
-                    final item = widget.ctrl.leaderboard[i];
-                    return ListTile(
-                      dense: true,
-                      leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}')),
-                      title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('Tier: ${item['tier']}'),
-                      trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber)),
-                    );
-                  },
-                ),
+  void _showLeaderboardSheet() {
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Peringkat Member 2S (Top 10)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: widget.ctrl.leaderboard.length,
+                itemBuilder: (_, i) {
+                  final item = widget.ctrl.leaderboard[i];
+                  return ListTile(
+                    dense: true,
+                    leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}')),
+                    title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text('Tier: ${item['tier']}'),
+                    trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber)),
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 
   void _showMyPointsSheet() {
     final u = widget.ctrl.currentUser;
-    if (u == null) return _promptLogin('melihat Point Saya');
+    if (u == null) {
+      _promptLogin('melihat Point Saya');
+      return;
+    }
     showModalBottomSheet(
       context: context,
       builder: (_) => Padding(
@@ -216,6 +192,35 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       ),
     );
+  }
+
+  Future<void> _handleMenuTap(String id) async {
+    if (id == 'lainnya') {
+      final picked = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AllServicesMenuPage(
+            bgColor: DashTheme.bg,
+            primaryColor: DashTheme.primary,
+            cardColor: DashTheme.card,
+            borderColor: DashTheme.border,
+            textDark: DashTheme.textDark,
+            textMuted: DashTheme.textMuted,
+          ),
+        ),
+      );
+      if (mounted && picked != null) await _handleMenuTap(picked);
+      return;
+    }
+    if (id == 'service') { Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: widget.ctrl))); return; }
+    if (id == 'lokasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage())); return; }
+    if (id == 'affiliasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); return; }
+    if (id == 'voucher') { setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; }); return; }
+    if (id == 'store') { setState(() { _selectedCategory = 'Semua'; _navIndex = 1; }); return; }
+    if (id == 'mini_game') { setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); return; }
+    if (id == 'checkin_misi') { setState(() { _selectedCategory = 'Misi'; _navIndex = 1; }); return; }
+    if (id == 'peringkat') { _showLeaderboardSheet(); return; }
+    if (id == 'point_saya') { _showMyPointsSheet(); return; }
   }
 
   void _handleSmartBack(bool didPop, dynamic result) {
@@ -496,7 +501,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       decoration: _cardDeco(),
       child: InkWell(
         borderRadius: BorderRadius.circular(DashTheme.cardRadius),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceDetailPage(ctrl: widget.ctrl, order: s))),
+        onTap: () => _openServiceDetailOrEdit(s),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(children: [
@@ -745,7 +750,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                       ? null
                       : () async {
                           setState(() => _verifyingGoogle = true);
-                          final err = await widget.ctrl.verifyEmailWithGoogle();
+                          final err = await ctrl.verifyEmailWithGoogle();
                           if (!mounted) return;
                           setState(() => _verifyingGoogle = false);
                           if (err != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -768,26 +773,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     ]);
   }
 
-  void _showLeaderboardSheet() => showModalBottomSheet(context: context, builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Peringkat Member 2S (Top 10)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        Flexible(child: ListView.builder(shrinkWrap: true, itemCount: widget.ctrl.leaderboard.length, itemBuilder: (_, i) { final item = widget.ctrl.leaderboard[i]; return ListTile(dense: true, leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}')), title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Tier: ${item['tier']}'), trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber))); })),
-      ])));
-
-  void _showMyPointsSheet() {
-    final u = widget.ctrl.currentUser;
-    if (u == null) return _promptLogin('melihat Point Saya');
-    showModalBottomSheet(context: context, builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Point Saya: ${u.points} Poin (${u.tier})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.primary)),
-          const SizedBox(height: 8),
-          Flexible(child: widget.ctrl.pointHistories.isEmpty ? const Padding(padding: EdgeInsets.all(16), child: Text('Belum ada riwayat poin.')) : ListView.builder(shrinkWrap: true, itemCount: widget.ctrl.pointHistories.length, itemBuilder: (_, i) { final h = widget.ctrl.pointHistories[i]; return ListTile(dense: true, title: Text(h.title), trailing: Text('${h.amount >= 0 ? "+" : ""}${h.amount} pts', style: TextStyle(fontWeight: FontWeight.bold, color: h.amount >= 0 ? Colors.green : Colors.red))); })),
-        ])));
-  }
-
-  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) => Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: DashTheme.textDark)), if (onSeeAll != null) GestureDetector(onTap: onSeeAll, child: const Text('Lihat semua >', style: TextStyle(fontSize: 12, color: Color(0xFF1E56A0), fontWeight: FontWeight.w700)))]);
-  Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color bg = DashTheme.primary}) => InkWell(onTap: onTap, child: Container(width: 34, height: 34, decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)), child: Icon(icon, color: Colors.white, size: 17)));
-  Widget _statCard(IconData icon, Color c, String val, String label) => Expanded(child: Container(padding: const EdgeInsets.symmetric(vertical: 14), decoration: _cardDeco(r: 16), child: Column(children: [CircleAvatar(radius: 17, backgroundColor: c.withValues(alpha: 0.12), child: Icon(icon, color: c, size: 18)), const SizedBox(height: 8), Text(val, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: DashTheme.textDark)), Text(label, style: const TextStyle(fontSize: 11, color: DashTheme.textMuted))])));
-
   void _showCheckoutDialog(StoreProduct p) {
     bool usePts = true; String delivery = 'Ambil di Toko'; final voucherC = TextEditingController();
     showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) => AlertDialog(
@@ -800,33 +785,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () async { final msg = await widget.ctrl.checkoutProduct(p, usePoints: usePts, voucherCode: voucherC.text, deliveryType: delivery); if (ctx.mounted) Navigator.pop(ctx); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg))); }, child: const Text('Konfirmasi Beli'))],
     )));
-  }
-
-  void _showAddProductDialog() {
-    final nameC = TextEditingController(), catC = TextEditingController(text: 'Aksesoris'), priceC = TextEditingController(text: '50000'), discC = TextEditingController(text: '10'), stockC = TextEditingController(text: '10');
-    String photoUrl = ''; bool uploading = false;
-    showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) => AlertDialog(
-      title: const Text('Tambah Produk Store'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Produk')),
-        TextField(controller: catC, decoration: const InputDecoration(labelText: 'Kategori')),
-        TextField(controller: priceC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga (Rp)')),
-        TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Diskon (%)')),
-        TextField(controller: stockC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok')),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(onPressed: uploading ? null : () async { setDlg(() => uploading = true); final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products'); if (ctx.mounted) setDlg(() { uploading = false; if (res?.url != null) photoUrl = res!.url!; }); }, icon: const Icon(Icons.image), label: Text(photoUrl.isEmpty ? 'Upload Foto Produk' : 'Foto OK')),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(onPressed: uploading ? null : () async { if (nameC.text.trim().isEmpty) return; await widget.ctrl.addProduct(name: nameC.text, category: catC.text, price: int.tryParse(priceC.text) ?? 50000, discountPercent: int.tryParse(discC.text) ?? 0, stock: int.tryParse(stockC.text) ?? 10, photoUrl: photoUrl); if (ctx.mounted) Navigator.pop(ctx); }, child: const Text('Simpan'))],
-    )));
-  }
-
-  void _showAddVoucherDialog() {
-    final codeC = TextEditingController(), discC = TextEditingController(text: '15000'), minC = TextEditingController(text: '50000');
-    showDialog(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Buat Voucher Diskon'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher')), TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)')), TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min. Belanja (Rp)'))]),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(onPressed: () async { if (codeC.text.trim().isEmpty) return; await widget.ctrl.addVoucher(code: codeC.text, discountAmount: int.tryParse(discC.text) ?? 10000, minSpend: int.tryParse(minC.text) ?? 0); if (ctx.mounted) Navigator.pop(ctx); }, child: const Text('Simpan'))],
-    ));
   }
 }
 // AKHIR FILE dashboard_template.dart
