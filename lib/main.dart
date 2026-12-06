@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
+import 'admin_dashboard_shell.dart';
 import 'app_config.dart';
 import 'auth_page.dart';
 import 'dashboard_template.dart';
@@ -66,7 +68,11 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
             ctrl: ctrl,
             onSkipToDashboard: () => setState(() => _skippedToGuest = true),
           );
+        } else if (ctrl.canUseAdmin) {
+          // JIKA NOMOR ADMIN LOGIN -> MASUK KE DASHBOARD ADMIN / KASIR PERMANEN
+          screen = AdminDashboardShell(key: const ValueKey('admin'), ctrl: ctrl);
         } else {
+          // JIKA PELANGGAN BIASA -> MASUK KE DASHBOARD MEMBER
           screen = MainDashboardShell(key: const ValueKey('main'), ctrl: ctrl);
         }
 
@@ -75,8 +81,8 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
           title: AppConfig.appName,
           theme: ThemeData(
             useMaterial3: true,
-            scaffoldBackgroundColor: DashTheme.bg,
-            colorScheme: ColorScheme.fromSeed(seedColor: DashTheme.primary, primary: DashTheme.primary),
+            scaffoldBackgroundColor: JpColors.creamBg,
+            colorScheme: ColorScheme.fromSeed(seedColor: JpColors.orange, primary: JpColors.navy),
           ),
           home: AnimatedSwitcher(duration: const Duration(milliseconds: 350), child: screen),
         );
@@ -140,12 +146,7 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
   Future<void> _initMedia() async {
     await _vc?.dispose();
     _vc = null;
-    if (mounted) {
-      setState(() {
-        _videoReady = false;
-        _videoFailed = false;
-      });
-    }
+    if (mounted) setState(() { _videoReady = false; _videoFailed = false; });
 
     if (widget.config.type == 'video' && widget.config.mediaUrl.isNotEmpty) {
       try {
@@ -157,12 +158,7 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
         await c.play();
         if (mounted && _vc == c) setState(() => _videoReady = true);
       } catch (_) {
-        if (mounted) {
-          setState(() {
-            _videoReady = false;
-            _videoFailed = true;
-          });
-        }
+        if (mounted) setState(() { _videoReady = false; _videoFailed = true; });
       }
     }
   }
@@ -181,18 +177,16 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-            child: Column(
-              children: const [
-                SizedBox(height: 18),
-                TwoSMemberLogo(scale: 1.15),
-                SizedBox(height: 8),
-                Text('Member Lebih Untung, Bersama 2S', style: TextStyle(color: JpColors.navy, fontWeight: FontWeight.w700, fontSize: 13.5)),
-                Spacer(),
-                JpMascotBadge(bubbleText: 'Nikmati Berbagai Keuntungan Menarik hanya di 2S Member!'),
-                Spacer(),
-                SizedBox(height: 60),
-              ],
-            ),
+            child: Column(children: const [
+              SizedBox(height: 18),
+              TwoSMemberLogo(scale: 1.15),
+              SizedBox(height: 8),
+              Text('Member Lebih Untung, Bersama 2S', style: TextStyle(color: JpColors.navy, fontWeight: FontWeight.w700, fontSize: 13.5)),
+              Spacer(),
+              JpMascotBadge(bubbleText: 'Nikmati Berbagai Keuntungan Menarik hanya di 2S Member!'),
+              Spacer(),
+              SizedBox(height: 60),
+            ]),
           ),
         ),
       );
@@ -204,19 +198,14 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
-        loadingBuilder: (_, child, p) => p == null
-            ? child
-            : Container(color: JpColors.creamBg, child: const Center(child: CircularProgressIndicator(color: JpColors.orange))),
+        loadingBuilder: (_, child, p) => p == null ? child : Container(color: JpColors.creamBg, child: const Center(child: CircularProgressIndicator(color: JpColors.orange))),
         errorBuilder: (_, __, ___) => _defaultSplashBody(),
       );
     }
     if (cfg.type == 'video' && cfg.mediaUrl.isNotEmpty) {
       if (_videoFailed) return _defaultSplashBody();
       if (_vc != null && _videoReady) {
-        return FittedBox(
-          fit: BoxFit.cover,
-          child: SizedBox(width: _vc!.value.size.width, height: _vc!.value.size.height, child: VideoPlayer(_vc!)),
-        );
+        return FittedBox(fit: BoxFit.cover, child: SizedBox(width: _vc!.value.size.width, height: _vc!.value.size.height, child: VideoPlayer(_vc!)));
       }
       return Container(color: JpColors.creamBg, child: const Center(child: CircularProgressIndicator(color: JpColors.orange)));
     }
@@ -273,23 +262,13 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
                   curve: Curves.easeOutCubic,
                   builder: (_, val, __) => ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: LinearProgressIndicator(
-                      value: val,
-                      minHeight: 7,
-                      backgroundColor: Colors.white.withValues(alpha: 0.5),
-                      valueColor: const AlwaysStoppedAnimation<Color>(JpColors.orange),
-                    ),
+                    child: LinearProgressIndicator(value: val, minHeight: 7, backgroundColor: Colors.white.withValues(alpha: 0.5), valueColor: const AlwaysStoppedAnimation<Color>(JpColors.orange)),
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Memuat aplikasi...',
-                  style: TextStyle(
-                    color: hasCustom ? Colors.white : JpColors.navyMuted,
-                    fontSize: 12,
-                    fontStyle: FontStyle.italic,
-                    shadows: hasCustom ? const [Shadow(color: Colors.black54, blurRadius: 4)] : null,
-                  ),
+                  style: TextStyle(color: hasCustom ? Colors.white : JpColors.navyMuted, fontSize: 12, fontStyle: FontStyle.italic, shadows: hasCustom ? const [Shadow(color: Colors.black54, blurRadius: 4)] : null),
                 ),
               ],
             ),
