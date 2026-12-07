@@ -20,6 +20,30 @@ Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
   await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
 }
 
+class _DailyAuditEntry {
+  final DateTime date;
+  final String title;
+  final String subtitle;
+  final String badge;
+  final Color color;
+  final int amount;
+  final bool isPositive;
+  final String categoryType; // 'SERVICE', 'IN', 'OUT', 'OWNER', 'SETOR'
+  final String? ledgerId;
+
+  const _DailyAuditEntry({
+    required this.date,
+    required this.title,
+    required this.subtitle,
+    required this.badge,
+    required this.color,
+    required this.amount,
+    required this.isPositive,
+    required this.categoryType,
+    this.ledgerId,
+  });
+}
+
 class AdminDashboardShell extends StatefulWidget {
   final AppDataController ctrl;
   const AdminDashboardShell({super.key, required this.ctrl});
@@ -32,6 +56,12 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   int _tab = 0; // 0: Buku Kas, 1: Servis & Kasir, 2: Pelanggan, 3: Store, 4: Pengaturan
   String _searchQuery = '';
   final _searchC = TextEditingController();
+
+  // Filter Pembukuan
+  String _ledgerFilterMode = 'today'; // 'today', 'date', 'month', 'range', 'all'
+  String _ledgerTypeFilter = 'ALL'; // 'ALL', 'SERVICE', 'IN', 'OUT', 'OWNER_SETOR'
+  DateTime _selectedDate = DateTime.now();
+  DateTimeRange? _selectedRange;
 
   @override
   void dispose() {
@@ -134,35 +164,178 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   }
 
   // ==========================================================================
-  // TAB 0: BUKU KAS & PEMBUKUAN KEUANGAN
+  // TAB 0: BUKU KAS, SETOR KAS, & PEMBUKUAN RINCI PER HARI
   // ==========================================================================
+  (DateTime?, DateTime?, String) _resolveFilterRange() {
+    final now = DateTime.now();
+    if (_ledgerFilterMode == 'today') {
+      final d = DateTime(now.year, now.month, now.day);
+      return (d, d, 'Hari Ini (${_formatDateShort(d)})');
+    }
+    if (_ledgerFilterMode == 'date') {
+      final d = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+      return (d, d, 'Tanggal ${_formatDateShort(d)}');
+    }
+    if (_ledgerFilterMode == 'month') {
+      final start = DateTime(now.year, now.month, 1);
+      final end = DateTime(now.year, now.month + 1, 0);
+      return (start, end, 'Bulan Ini (${now.month.toString().padLeft(2, '0')}/${now.year})');
+    }
+    if (_ledgerFilterMode == 'range' && _selectedRange != null) {
+      final s = DateTime(_selectedRange!.start.year, _selectedRange!.start.month, _selectedRange!.start.day);
+      final e = DateTime(_selectedRange!.end.year, _selectedRange!.end.month, _selectedRange!.end.day);
+      return (s, e, '${_formatDateShort(s)} - ${_formatDateShort(e)}');
+    }
+    return (null, null, 'Semua Periode');
+  }
+
+  bool _isWithinRange(DateTime dt, DateTime? start, DateTime? end) {
+    if (start != null && dt.isBefore(DateTime(start.year, start.month, start.day))) return false;
+    if (end != null) {
+      final endExcl = DateTime(end.year, end.month, end.day).add(const Duration(days: 1));
+      if (!dt.isBefore(endExcl)) return false;
+    }
+    return true;
+  }
+
+  Future<void> _pickSingleDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2023),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedDate = picked;
+        _ledgerFilterMode = 'date';
+      });
+    }
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2023),
+      lastDate: now.add(const Duration(days: 365)),
+      initialDateRange: _selectedRange ?? DateTimeRange(start: now.subtract(const Duration(days: 6)), end: now),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedRange = picked;
+        _ledgerFilterMode = 'range';
+      });
+    }
+  }
+
+  List<_DailyAuditEntry> _buildAuditEntries(DateTime? start, DateTime? end) {
+    final ctrl = widget.ctrl;
+    final items = <_DailyAuditEntry>[];
+
+    for (final s in ctrl.services) {
+      if (!_isWithinRange(s.createdAt, start, end)) continue;
+      final paid = ctrl.servicePaidAmount(s);
+      final nonCash = ctrl.isNonCashPayment(s.paymentMethod);
+
+      if (paid > 0) {
+        items.add(_DailyAuditEntry(
+          date: s.createdAt,
+          title: 'Servis ${s.invoiceNo} • ${s.fullDeviceName}',
+          subtitle: '${s.customerName.isEmpty ? s.customerPhone : s.customerName} • ${s.paymentStatus} (${s.paymentMethod})',
+          badge: nonCash ? 'NON-TUNAI' : 'TUNAI SERVIS',
+          color: nonCash ? Colors.blue : Colors.green,
+          amount: paid,
+          isPositive: true,
+          categoryType: 'SERVICE',
+        ));
+      }
+
+      if (s.sparepartCost > 0) {
+        final fromOwner = s.sparepartSource == 'TF dari Owner';
+        items.add(_DailyAuditEntry(
+          date: s.createdAt,
+          title: 'Modal Part ${s.invoiceNo} • ${s.replacedPart}',
+          subtitle: 'Sumber: ${s.sparepartSource}${s.sparepartNote.isNotEmpty ? " • ${s.sparepartNote}" : ""}',
+          badge: fromOwner ? 'PART OWNER' : 'PART KAS',
+          color: fromOwner ? Colors.indigo : Colors.deepOrange,
+          amount: s.sparepartCost,
+          isPositive: false,
+          categoryType: 'SERVICE',
+        ));
+      }
+    }
+
+    for (final l in ctrl.cashLedgers) {
+      if (!_isWithinRange(l.createdAt, start, end)) continue;
+      final isIn = l.type == 'IN';
+      final isOwner = l.type == 'OWNER';
+      final isSetor = l.type == 'SETOR';
+
+      Color col = Colors.red;
+      String badge = 'KAS KELUAR';
+      bool pos = false;
+      if (isIn) {
+        col = Colors.green;
+        badge = 'KAS MASUK';
+        pos = true;
+      } else if (isOwner) {
+        col = Colors.teal;
+        badge = 'MODAL OWNER';
+        pos = true;
+      } else if (isSetor) {
+        col = Colors.purple;
+        badge = 'SETOR OWNER';
+        pos = false;
+      }
+
+      items.add(_DailyAuditEntry(
+        date: l.createdAt,
+        title: l.title,
+        subtitle: '${l.category}${l.note.isNotEmpty ? " • ${l.note}" : ""}',
+        badge: badge,
+        color: col,
+        amount: l.amount,
+        isPositive: pos,
+        categoryType: l.type,
+        ledgerId: l.id,
+      ));
+    }
+
+    items.sort((a, b) => b.date.compareTo(a.date));
+
+    if (_ledgerTypeFilter == 'SERVICE') {
+      return items.where((e) => e.categoryType == 'SERVICE').toList();
+    }
+    if (_ledgerTypeFilter == 'IN') {
+      return items.where((e) => e.categoryType == 'IN').toList();
+    }
+    if (_ledgerTypeFilter == 'OUT') {
+      return items.where((e) => e.categoryType == 'OUT').toList();
+    }
+    if (_ledgerTypeFilter == 'OWNER_SETOR') {
+      return items.where((e) => e.categoryType == 'OWNER' || e.categoryType == 'SETOR').toList();
+    }
+    return items;
+  }
+
   Widget _buildLedgerBookTab() {
     final ctrl = widget.ctrl;
-    final now = DateTime.now();
+    final (start, end, periodLabel) = _resolveFilterRange();
+    final summary = ctrl.calculateFinancialSummary(startDate: start, endDate: end);
+    final auditEntries = _buildAuditEntries(start, end);
 
-    final todayServices = ctrl.services.where((s) => s.createdAt.year == now.year && s.createdAt.month == now.month && s.createdAt.day == now.day).toList();
-    final monthServices = ctrl.services.where((s) => s.createdAt.year == now.year && s.createdAt.month == now.month).toList();
-    final yearServices = ctrl.services.where((s) => s.createdAt.year == now.year).toList();
-
-    final todayIn = todayServices.fold(0, (sum, s) => sum + (s.paymentStatus == 'Lunas' ? s.totalCost : s.paidAmount));
-    final monthIn = monthServices.fold(0, (sum, s) => sum + (s.paymentStatus == 'Lunas' ? s.totalCost : s.paidAmount));
-    final yearIn = yearServices.fold(0, (sum, s) => sum + (s.paymentStatus == 'Lunas' ? s.totalCost : s.paidAmount));
-
-    final todayOut = todayServices.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
-    final monthOut = monthServices.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
-    final yearOut = yearServices.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
-
-    final todayNet = todayIn - todayOut;
-    final monthNet = monthIn - monthOut;
-    final yearNet = yearIn - yearOut;
+    final totalCashInAllTime = ctrl.totalCashInFromCustomers + ctrl.totalLedgerIn + ctrl.totalOwnerCashIn;
+    final totalCashOutAllTime = ctrl.totalSparepartFromCash + ctrl.totalLedgerOut + ctrl.totalSetorToOwner;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
         const Text('Buku Kas & Pembukuan Toko', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
-        const Text('Catatan arus kas masuk, keluar, setoran owner, & laba bersih real-time.', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
+        const Text('Pemisahan akurat antara uang fisik di laci, non-tunai, setoran owner, & laba bersih.', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
         const SizedBox(height: 14),
 
+        // KARTU SALDO KAS LACI REAL-TIME
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -177,25 +350,34 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
               const Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Sisa Kas Tunai di Laci Toko', style: TextStyle(color: JpColors.gold, fontWeight: FontWeight.w800, fontSize: 13)),
+                  Text('Sisa Kas Tunai di Laci Toko (Real-Time)', style: TextStyle(color: JpColors.gold, fontWeight: FontWeight.w800, fontSize: 13)),
                   Icon(Icons.account_balance_wallet, color: JpColors.gold, size: 22),
                 ],
               ),
               const SizedBox(height: 6),
               Text(ctrl.formatRupiah(ctrl.netStoreCash), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 26)),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Total Masuk: ${ctrl.formatRupiah(ctrl.totalCashInFromCustomers)}', style: const TextStyle(color: Colors.greenAccent, fontSize: 11.5, fontWeight: FontWeight.w600)),
-                  Text('Sparepart Kas: ${ctrl.formatRupiah(ctrl.totalSparepartFromCash)}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  Text('Total Masuk Laci: ${ctrl.formatRupiah(totalCashInAllTime)}', style: const TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                  Text('Total Keluar Laci: ${ctrl.formatRupiah(totalCashOutAllTime)}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Transfer / QRIS: ${ctrl.formatRupiah(ctrl.totalNonCashInFromCustomers)}', style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                  Text('Total Disetor: ${ctrl.formatRupiah(ctrl.totalSetorToOwner)}', style: const TextStyle(color: Colors.purpleAccent, fontSize: 11, fontWeight: FontWeight.w600)),
                 ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
 
+        // 3 TOMBOL AKSI KAS
         Row(
           children: [
             Expanded(child: _ledgerActionBtn(Icons.arrow_downward, 'In / Masuk', Colors.green, () => _showLedgerDialog(isIncome: true))),
@@ -205,20 +387,240 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             Expanded(child: _ledgerActionBtn(Icons.account_balance, 'Setor Owner', Colors.purple, _showSetorDialog)),
           ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        const Text('Rekapitulasi Pendapatan & Laba Bersih', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        // FILTER PERIODE
+        const Text('Filter Laporan Per Hari / Periode', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _filterChip('Hari Ini', _ledgerFilterMode == 'today', () => setState(() => _ledgerFilterMode = 'today')),
+              const SizedBox(width: 6),
+              _filterChip(
+                _ledgerFilterMode == 'date' ? 'Tgl: ${_formatDateShort(_selectedDate)}' : 'Pilih Tanggal',
+                _ledgerFilterMode == 'date',
+                _pickSingleDate,
+              ),
+              const SizedBox(width: 6),
+              _filterChip('Bulan Ini', _ledgerFilterMode == 'month', () => setState(() => _ledgerFilterMode = 'month')),
+              const SizedBox(width: 6),
+              _filterChip(
+                _ledgerFilterMode == 'range' && _selectedRange != null
+                    ? '${_formatDateShort(_selectedRange!.start)}-${_formatDateShort(_selectedRange!.end)}'
+                    : 'Rentang Tgl',
+                _ledgerFilterMode == 'range',
+                _pickDateRange,
+              ),
+              const SizedBox(width: 6),
+              _filterChip('Semua', _ledgerFilterMode == 'all', () => setState(() => _ledgerFilterMode = 'all')),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // KARTU RINGKASAN RINCI BERDASARKAN FILTER
+        _detailedSummaryCard(periodLabel, summary),
+        const SizedBox(height: 16),
+
+        // RINCIAN TRANSAKSI PER HARI (AUDIT LOG)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Rincian Transaksi (${auditEntries.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
+            Text(periodLabel, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: JpColors.orange)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _filterChip('Semua', _ledgerTypeFilter == 'ALL', () => setState(() => _ledgerTypeFilter = 'ALL')),
+              const SizedBox(width: 6),
+              _filterChip('Servis', _ledgerTypeFilter == 'SERVICE', () => setState(() => _ledgerTypeFilter = 'SERVICE')),
+              const SizedBox(width: 6),
+              _filterChip('Kas Masuk', _ledgerTypeFilter == 'IN', () => setState(() => _ledgerTypeFilter = 'IN')),
+              const SizedBox(width: 6),
+              _filterChip('Kas Keluar', _ledgerTypeFilter == 'OUT', () => setState(() => _ledgerTypeFilter = 'OUT')),
+              const SizedBox(width: 6),
+              _filterChip('Setor / Modal', _ledgerTypeFilter == 'OWNER_SETOR', () => setState(() => _ledgerTypeFilter = 'OWNER_SETOR')),
+            ],
+          ),
+        ),
         const SizedBox(height: 10),
-        _recapCard('Hari Ini (${_formatDateShort(now)})', todayIn, todayOut, todayNet),
-        const SizedBox(height: 10),
-        _recapCard('Bulan Ini (${now.month}/${now.year})', monthIn, monthOut, monthNet),
-        const SizedBox(height: 10),
-        _recapCard('Tahun Ini (${now.year})', yearIn, yearOut, yearNet),
+
+        if (auditEntries.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('Belum ada transaksi pada periode & filter ini.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted)),
+            ),
+          )
+        else
+          ...auditEntries.map((item) => Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                child: ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  leading: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: item.color.withValues(alpha: 0.14),
+                    child: Icon(item.isPositive ? Icons.arrow_downward : Icons.arrow_upward, color: item.color, size: 18),
+                  ),
+                  title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: JpColors.navy)),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: JpColors.navyMuted)),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(color: item.color.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(6)),
+                            child: Text(item.badge, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: item.color)),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(ctrl.formatDateTime(item.date), style: const TextStyle(fontSize: 10.5, color: JpColors.navyMuted)),
+                        ],
+                      ),
+                    ],
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${item.isPositive ? "+" : "-"}${ctrl.formatRupiah(item.amount)}',
+                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, color: item.color),
+                      ),
+                      if (item.ledgerId != null)
+                        IconButton(
+                          tooltip: 'Hapus catatan kas',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                          icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                          onPressed: () => _confirmDeleteLedger(item.ledgerId!, item.title),
+                        ),
+                    ],
+                  ),
+                ),
+              )),
       ],
     );
   }
 
-  String _formatDateShort(DateTime dt) => '${dt.day}/${dt.month}/${dt.year}';
+  Widget _filterChip(String label, bool selected, VoidCallback onTap) {
+    return ChoiceChip(
+      label: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: selected ? Colors.white : JpColors.navy)),
+      selected: selected,
+      selectedColor: JpColors.orange,
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? JpColors.orange : JpColors.inputBorder),
+      onSelected: (_) => onTap(),
+    );
+  }
+
+  Widget _detailedSummaryCard(String periodTitle, Map<String, int> m) {
+    final ctrl = widget.ctrl;
+    final netProfit = m['netProfit'] ?? 0;
+    final cashDelta = m['cashDrawerDelta'] ?? 0;
+
+    Widget rowLine(String label, int val, {Color color = JpColors.navy, bool bold = false, String prefix = ''}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2.5),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(label, style: TextStyle(fontSize: bold ? 13 : 12, fontWeight: bold ? FontWeight.w900 : FontWeight.w600, color: bold ? JpColors.navy : JpColors.navyMuted))),
+            Text('$prefix${ctrl.formatRupiah(val)}', style: TextStyle(fontSize: bold ? 13.5 : 12.5, fontWeight: bold ? FontWeight.w900 : FontWeight.w700, color: color)),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.98),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: JpColors.inputBorder, width: 1.2),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Rekap & Hitungan Laba Bersih', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: JpColors.orange.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
+                child: Text(periodTitle, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: JpColors.orange)),
+              ),
+            ],
+          ),
+          const Divider(height: 16),
+
+          // PENDAPATAN
+          rowLine('• Servis Tunai (Cash)', m['srvCashIn'] ?? 0, color: Colors.green),
+          rowLine('• Servis Non-Tunai (TF / QRIS)', m['srvNonCashIn'] ?? 0, color: Colors.blue),
+          rowLine('• Pemasukan Kas Lainnya [IN]', m['ledIn'] ?? 0, color: Colors.green),
+          rowLine('Total Pendapatan Kotor', m['grossIncome'] ?? 0, color: Colors.green, bold: true),
+          const Divider(height: 14),
+
+          // MODAL & BEBAN
+          rowLine('• Sparepart (dari Kas Toko)', m['spCash'] ?? 0, color: Colors.red),
+          rowLine('• Sparepart (TF dari Owner)', m['spOwner'] ?? 0, color: Colors.indigo),
+          rowLine('• Pengeluaran Ops / Gaji [OUT]', m['ledOut'] ?? 0, color: Colors.red),
+          rowLine('Total Modal & Beban Usaha', m['totalExpense'] ?? 0, color: Colors.red, bold: true),
+          const Divider(height: 16),
+
+          // LABA BERSIH
+          rowLine(
+            'LABA BERSIH USAHA',
+            netProfit,
+            color: netProfit >= 0 ? const Color(0xFF1E8E3E) : Colors.red,
+            bold: true,
+          ),
+
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF6F8FC),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE1E8F2)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Mutasi Kas Fisik Laci (Periode Terpilih)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                const SizedBox(height: 4),
+                rowLine('+ Uang Masuk Laci (Servis Tunai + IN + Modal)', m['cashInDrawer'] ?? 0, color: Colors.teal),
+                rowLine('  (Modal Owner masuk: ${ctrl.formatRupiah(m['ledOwner'] ?? 0)})', m['ledOwner'] ?? 0, color: Colors.teal),
+                rowLine('- Uang Keluar Laci (Part Kas + OUT + Setor)', m['cashOutDrawer'] ?? 0, color: Colors.deepOrange),
+                rowLine('  (Setor ke Owner: ${ctrl.formatRupiah(m['ledSetor'] ?? 0)})', m['ledSetor'] ?? 0, color: Colors.purple),
+                const Divider(height: 10),
+                rowLine(
+                  'Selisih Kas Laci Periode Ini',
+                  cashDelta,
+                  color: cashDelta >= 0 ? JpColors.navy : Colors.red,
+                  bold: true,
+                  prefix: cashDelta > 0 ? '+' : '',
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatDateShort(DateTime dt) => '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
 
   Widget _ledgerActionBtn(IconData icon, String label, Color c, VoidCallback onTap) {
     return SizedBox(
@@ -229,52 +631,11 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           foregroundColor: JpColors.navy,
           side: BorderSide(color: c, width: 1.3),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
         ),
         onPressed: onTap,
         icon: Icon(icon, size: 16, color: c),
-        label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5)),
-      ),
-    );
-  }
-
-  Widget _recapCard(String periodTitle, int income, int expense, int netProfit) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: JpColors.inputBorder),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 6, offset: const Offset(0, 2))],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(periodTitle, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
-          const Divider(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Pendapatan Kotor:', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted)),
-              Text(widget.ctrl.formatRupiah(income), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.green)),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Pengeluaran / Modal:', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted)),
-              Text(widget.ctrl.formatRupiah(expense), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.red)),
-            ],
-          ),
-          const Divider(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Jumlah Bersih (Laba):', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
-              Text(widget.ctrl.formatRupiah(netProfit), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: netProfit >= 0 ? const Color(0xFF1E8E3E) : Colors.red)),
-            ],
-          ),
-        ],
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5)),
       ),
     );
   }
@@ -282,75 +643,252 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   void _showLedgerDialog({required bool isIncome}) {
     final titleC = TextEditingController();
     final amountC = TextEditingController();
-    String category = isIncome ? 'In Cash Owner' : 'Gaji Karyawan';
+    final noteC = TextEditingController();
+    String category = isIncome ? 'Penjualan / Jasa Non-Nota' : 'Gaji Karyawan';
+    String ledgerType = isIncome ? 'IN' : 'OUT';
+    DateTime pickedDate = DateTime.now();
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isIncome ? 'Catat Pemasukan Kas' : 'Catat Pengeluaran Kas'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: titleC, decoration: const InputDecoration(labelText: 'Keterangan (misal: Gaji Teknisi Andi)', border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            TextField(controller: amountC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nominal (Rp)', border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              value: category,
-              decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder()),
-              items: (isIncome ? ['In Cash Owner', 'Lainnya'] : ['Gaji Karyawan', 'Operasional Toko', 'Listrik / Wifi', 'Lainnya'])
-                  .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                  .toList(),
-              onChanged: (v) => category = v ?? category,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(isIncome ? 'Catat Kas Masuk' : 'Catat Kas Keluar'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isIncome) ...[
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'IN', label: Text('Pemasukan Usaha')),
+                      ButtonSegment(value: 'OWNER', label: Text('Modal Owner')),
+                    ],
+                    selected: {ledgerType},
+                    onSelectionChanged: (v) => setDlg(() {
+                      ledgerType = v.first;
+                      category = ledgerType == 'OWNER' ? 'In Cash Owner' : 'Penjualan / Jasa Non-Nota';
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    ledgerType == 'IN'
+                        ? 'Menambah Kas Laci & dihitung sebagai Pendapatan/Laba.'
+                        : 'Menambah Kas Laci saja (tidak dihitung omzet/laba).',
+                    style: const TextStyle(fontSize: 11, color: JpColors.navyMuted),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: titleC,
+                  decoration: InputDecoration(
+                    labelText: isIncome ? 'Keterangan (misal: Jual Tempered Glass)' : 'Keterangan (misal: Gaji Teknisi Andi)',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: amountC,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Nominal (Rp)', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: category,
+                  decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder()),
+                  items: (isIncome
+                          ? (ledgerType == 'OWNER'
+                              ? ['In Cash Owner', 'Tambahan Modal Kasir']
+                              : ['Penjualan / Jasa Non-Nota', 'Pendapatan Lainnya'])
+                          : ['Gaji Karyawan', 'Operasional Toko', 'Listrik / Wifi', 'Beli Alat / Perlengkapan', 'Lainnya'])
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (v) => setDlg(() => category = v ?? category),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: noteC,
+                  decoration: const InputDecoration(labelText: 'Catatan (Opsional)', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Tanggal: ${_formatDateShort(pickedDate)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: pickedDate,
+                          firstDate: DateTime(2023),
+                          lastDate: DateTime.now().add(const Duration(days: 7)),
+                        );
+                        if (d != null) {
+                          setDlg(() => pickedDate = DateTime(d.year, d.month, d.day, DateTime.now().hour, DateTime.now().minute));
+                        }
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: const Text('Ubah Tgl'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              onPressed: () async {
+                final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
+                if (titleC.text.trim().isEmpty || amt <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Isi keterangan dan nominal > 0 terlebih dahulu.')));
+                  return;
+                }
+                await widget.ctrl.addCashLedger(
+                  title: titleC.text,
+                  type: ledgerType,
+                  amount: amt,
+                  category: category,
+                  note: noteC.text,
+                  createdAt: pickedDate,
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Catatan kas berhasil disimpan ke Firestore!')));
+              },
+              child: const Text('Simpan'),
             ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(
-            onPressed: () async {
-              final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
-              if (titleC.text.trim().isEmpty || amt <= 0) return;
-              await widget.ctrl.addPoints(0, '');
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Catatan kas berhasil disimpan!')));
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
       ),
     );
   }
 
   void _showSetorDialog() {
-    final amountC = TextEditingController(text: widget.ctrl.netStoreCash.toString());
+    final currentCash = widget.ctrl.netStoreCash;
+    final amountC = TextEditingController(text: currentCash > 0 ? currentCash.toString() : '');
+    final noteC = TextEditingController();
+    String tujuan = 'Setor Tunai ke Owner';
+    DateTime pickedDate = DateTime.now();
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Setor Kas ke Owner / Bank'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Jumlah uang tunai fisik yang disetorkan dari laci kasir:', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
-            const SizedBox(height: 10),
-            TextField(controller: amountC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nomor Setoran (Rp)', border: OutlineInputBorder())),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Setor Kas ke Owner / Bank'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Sisa kas tunai laci saat ini: ${widget.ctrl.formatRupiah(currentCash)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
+                const SizedBox(height: 4),
+                const Text('Setor mengurangi kas tunai laci, tetapi TIDAK mengurangi laba bersih usaha.', style: TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountC,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Nominal Setoran (Rp)',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: currentCash > 0
+                        ? TextButton(
+                            onPressed: () => setDlg(() => amountC.text = currentCash.toString()),
+                            child: const Text('Semua', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          )
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: tujuan,
+                  decoration: const InputDecoration(labelText: 'Tujuan Setoran', border: OutlineInputBorder()),
+                  items: ['Setor Tunai ke Owner', 'Setor ke Rekening Bank', 'Setor Brankas Toko']
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
+                  onChanged: (v) => setDlg(() => tujuan = v ?? tujuan),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: noteC,
+                  decoration: const InputDecoration(labelText: 'Catatan (Opsional)', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Tanggal: ${_formatDateShort(pickedDate)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: pickedDate,
+                          firstDate: DateTime(2023),
+                          lastDate: DateTime.now().add(const Duration(days: 7)),
+                        );
+                        if (d != null) {
+                          setDlg(() => pickedDate = DateTime(d.year, d.month, d.day, DateTime.now().hour, DateTime.now().minute));
+                        }
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: const Text('Ubah Tgl'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.purple),
+              onPressed: () async {
+                final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
+                if (amt <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Masukkan nominal setoran > 0.')));
+                  return;
+                }
+                if (amt > currentCash) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Nominal setor melebihi sisa kas laci (${widget.ctrl.formatRupiah(currentCash)}).')));
+                  return;
+                }
+                await widget.ctrl.addCashLedger(
+                  title: tujuan,
+                  type: 'SETOR',
+                  amount: amt,
+                  category: 'Setoran',
+                  note: noteC.text,
+                  createdAt: pickedDate,
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Setoran ${widget.ctrl.formatRupiah(amt)} berhasil dicatat!')));
+              },
+              child: const Text('Konfirmasi Setor'),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteLedger(String id, String title) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Catatan Kas?'),
+        content: Text('Yakin hapus "$title"? Saldo kas & laporan akan otomatis dihitung ulang.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.purple),
-            onPressed: () async {
-              final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
-              if (amt <= 0) return;
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Setoran ${widget.ctrl.formatRupiah(amt)} berhasil dicatat!')));
-            },
-            child: const Text('Konfirmasi Setor'),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus'),
           ),
         ],
       ),
     );
+    if (ok == true) {
+      await widget.ctrl.deleteCashLedger(id);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Catatan kas dihapus.')));
+    }
   }
 
   // ==========================================================================
@@ -447,7 +985,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                       ),
                       Text('Pelanggan: ${s.customerName.isEmpty ? "-" : s.customerName} • ${s.customerPhone}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF1E56A0))),
                       Text('Unit: ${s.fullDeviceName} • Keluhan: ${s.complaint}', style: const TextStyle(fontSize: 12, color: Colors.black87)),
-                      Text('Biaya: ${ctrl.formatRupiah(s.totalCost)} • Bayar: ${s.paymentStatus} (${ctrl.formatRupiah(s.paidAmount)})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      Text('Biaya: ${ctrl.formatRupiah(s.totalCost)} • Bayar: ${s.paymentStatus} (${ctrl.formatRupiah(s.paidAmount)}) • ${s.paymentMethod}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -685,4 +1223,3 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     );
   }
 }
-// AKHIR FILE admin_dashboard_shell.dart
