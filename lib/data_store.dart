@@ -24,7 +24,7 @@ class AppDataController extends ChangeNotifier {
   String? pendingGoogleEmail, pendingGoogleName, pendingRegisterPhotoUrl, verifiedResetPhone;
 
   StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub;
-  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub;
+  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub;
 
   List<PromoBannerItem> promos = [];
   List<ServiceOrder> services = [];
@@ -34,17 +34,102 @@ class AppDataController extends ChangeNotifier {
   List<PointHistory> pointHistories = [];
   List<Map<String, dynamic>> leaderboard = [];
   List<MemberUser> allCustomers = [];
+  List<CashLedgerItem> cashLedgers = [];
 
   bool get isGuest => currentUser == null;
   bool get canUseAdmin => !isGuest && AppConfig.adminWaNumbers.contains(currentUser!.phone);
-  
+
   // ADMIN MODE LANGSUNG OTOMATIS & PERMANEN JIKA NOMOR TERDAFTAR SEBAGAI ADMIN
   bool get isAdminMode => canUseAdmin;
 
-  int get totalCashInFromCustomers => services.fold(0, (sum, s) => sum + (s.paymentStatus == 'Lunas' ? s.totalCost : s.paidAmount));
+  int servicePaidAmount(ServiceOrder s) {
+    if (s.status == 'Dibatalkan') return 0;
+    if (s.paymentStatus == 'Lunas') return s.totalCost < 0 ? 0 : s.totalCost;
+    if (s.paymentStatus == 'Belum Bayar') return 0;
+    return s.paidAmount < 0 ? 0 : s.paidAmount;
+  }
+
+  bool isNonCashPayment(String method) {
+    final m = method.toLowerCase();
+    return m.contains('transfer') || m.contains('qris') || m.contains('bank') || m.contains('seabank');
+  }
+
+  int get totalCashInFromCustomers => services.where((s) => !isNonCashPayment(s.paymentMethod)).fold(0, (sum, s) => sum + servicePaidAmount(s));
+  int get totalNonCashInFromCustomers => services.where((s) => isNonCashPayment(s.paymentMethod)).fold(0, (sum, s) => sum + servicePaidAmount(s));
+  int get totalServiceRevenueAll => totalCashInFromCustomers + totalNonCashInFromCustomers;
+
   int get totalSparepartFromCash => services.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
   int get totalSparepartFromOwner => services.where((s) => s.sparepartSource == 'TF dari Owner').fold(0, (sum, s) => sum + s.sparepartCost);
-  int get netStoreCash => totalCashInFromCustomers - totalSparepartFromCash;
+
+  int get totalLedgerIn => cashLedgers.where((l) => l.type == 'IN').fold(0, (sum, l) => sum + l.amount);
+  int get totalLedgerOut => cashLedgers.where((l) => l.type == 'OUT').fold(0, (sum, l) => sum + l.amount);
+  int get totalOwnerCashIn => cashLedgers.where((l) => l.type == 'OWNER').fold(0, (sum, l) => sum + l.amount);
+  int get totalSetorToOwner => cashLedgers.where((l) => l.type == 'SETOR').fold(0, (sum, l) => sum + l.amount);
+
+  // SISA KAS TUNAI REAL-TIME DI LACI TOKO
+  int get netStoreCash => (totalCashInFromCustomers + totalLedgerIn + totalOwnerCashIn) - (totalSparepartFromCash + totalLedgerOut + totalSetorToOwner);
+
+  Map<String, int> calculateFinancialSummary({DateTime? startDate, DateTime? endDate}) {
+    final DateTime? start = startDate != null ? DateTime(startDate.year, startDate.month, startDate.day) : null;
+    final DateTime? endExcl = endDate != null ? DateTime(endDate.year, endDate.month, endDate.day).add(const Duration(days: 1)) : null;
+
+    bool inRange(DateTime dt) {
+      if (start != null && dt.isBefore(start)) return false;
+      if (endExcl != null && !dt.isBefore(endExcl)) return false;
+      return true;
+    }
+
+    int srvCashIn = 0, srvNonCashIn = 0, spCash = 0, spOwner = 0;
+    for (final s in services) {
+      if (!inRange(s.createdAt)) continue;
+      final paid = servicePaidAmount(s);
+      if (isNonCashPayment(s.paymentMethod)) {
+        srvNonCashIn += paid;
+      } else {
+        srvCashIn += paid;
+      }
+      if (s.sparepartSource == 'Kas Toko') {
+        spCash += s.sparepartCost;
+      } else if (s.sparepartSource == 'TF dari Owner') {
+        spOwner += s.sparepartCost;
+      } else if (s.sparepartCost > 0) {
+        spCash += s.sparepartCost;
+      }
+    }
+
+    int ledIn = 0, ledOut = 0, ledOwner = 0, ledSetor = 0;
+    for (final l in cashLedgers) {
+      if (!inRange(l.createdAt)) continue;
+      if (l.type == 'IN') ledIn += l.amount;
+      else if (l.type == 'OUT') ledOut += l.amount;
+      else if (l.type == 'OWNER') ledOwner += l.amount;
+      else if (l.type == 'SETOR') ledSetor += l.amount;
+    }
+
+    final grossIncome = srvCashIn + srvNonCashIn + ledIn;
+    final totalExpense = spCash + spOwner + ledOut;
+    final netProfit = grossIncome - totalExpense;
+    final cashInDrawer = srvCashIn + ledIn + ledOwner;
+    final cashOutDrawer = spCash + ledOut + ledSetor;
+    final cashDrawerDelta = cashInDrawer - cashOutDrawer;
+
+    return {
+      'srvCashIn': srvCashIn,
+      'srvNonCashIn': srvNonCashIn,
+      'ledIn': ledIn,
+      'grossIncome': grossIncome,
+      'spCash': spCash,
+      'spOwner': spOwner,
+      'ledOut': ledOut,
+      'totalExpense': totalExpense,
+      'netProfit': netProfit,
+      'ledOwner': ledOwner,
+      'ledSetor': ledSetor,
+      'cashInDrawer': cashInDrawer,
+      'cashOutDrawer': cashOutDrawer,
+      'cashDrawerDelta': cashDrawerDelta,
+    };
+  }
 
   String normalizeStage(String raw) {
     if (serviceStages.contains(raw)) return raw;
@@ -285,6 +370,49 @@ class AppDataController extends ChangeNotifier {
     });
   }
 
+  void _listenCashLedgers() {
+    _ledgerSub?.cancel();
+    _ledgerSub = _db.collection('cash_ledgers').orderBy('createdAt', descending: true).snapshots().listen((snap) {
+      cashLedgers = snap.docs.map((doc) {
+        final d = doc.data();
+        return CashLedgerItem(
+          id: doc.id,
+          title: (d['title'] ?? '-').toString(),
+          type: (d['type'] ?? 'OUT').toString(),
+          amount: ((d['amount'] ?? 0) as num).toInt(),
+          category: (d['category'] ?? 'Lainnya').toString(),
+          note: (d['note'] ?? '').toString(),
+          createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        );
+      }).toList();
+      notifyListeners();
+    });
+  }
+
+  Future<void> addCashLedger({
+    required String title,
+    required String type,
+    required int amount,
+    required String category,
+    String note = '',
+    DateTime? createdAt,
+  }) async {
+    final dt = createdAt ?? DateTime.now();
+    await _db.collection('cash_ledgers').add({
+      'title': title.trim(),
+      'type': type,
+      'amount': amount,
+      'category': category.trim(),
+      'note': note.trim(),
+      'createdBy': currentUser?.name ?? 'Admin',
+      'createdAt': Timestamp.fromDate(dt),
+    });
+  }
+
+  Future<void> deleteCashLedger(String id) async {
+    await _db.collection('cash_ledgers').doc(id).delete();
+  }
+
   Future<String?> loginWithPassword(String rawInput, String password, {bool rememberMe = true}) async {
     final input = rawInput.trim();
     if (input.contains('@')) return loginWithGmail(input, password, rememberMe: rememberMe);
@@ -514,7 +642,10 @@ class AppDataController extends ChangeNotifier {
     currentUser = MemberUser(id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, emailMissionClaimed: d['emailMissionClaimed'] ?? false, points: (d['points'] ?? 150) as int, referralCode: d['referralCode'] ?? '2S-$phone', checkInStreak: (d['checkInStreak'] ?? 0) as int, lastCheckInDate: (d['lastCheckInDate'] as Timestamp?)?.toDate(), lastSpinDate: (d['lastSpinDate'] as Timestamp?)?.toDate(), claimedMissionDate: todayKey, claimedDailyMissions: dailyList);
 
     await _loadUserHistories(); await _loadLeaderboard(); _listenServices(); _listenStoreOrders();
-    if (isAdminMode) _listenAllCustomers();
+    if (isAdminMode) {
+      _listenAllCustomers();
+      _listenCashLedgers();
+    }
     notifyListeners();
   }
 
@@ -540,8 +671,8 @@ class AppDataController extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('2s_logged_phone');
     try { await FirebaseAuth.instance.signOut(); if (_googleReady) await GoogleSignIn.instance.signOut(); } catch (_) {}
-    await _srvSub?.cancel(); await _ordSub?.cancel(); await _custSub?.cancel();
-    currentUser = null; services = []; storeOrders = []; pointHistories = []; allCustomers = [];
+    await _srvSub?.cancel(); await _ordSub?.cancel(); await _custSub?.cancel(); await _ledgerSub?.cancel();
+    currentUser = null; services = []; storeOrders = []; pointHistories = []; allCustomers = []; cashLedgers = [];
     notifyListeners();
   }
 
@@ -811,8 +942,7 @@ class AppDataController extends ChangeNotifier {
 
   @override
   void dispose() {
-    _otpSub?.cancel(); _splashSub?.cancel(); _promoSub?.cancel(); _srvSub?.cancel(); _prodSub?.cancel(); _vouchSub?.cancel(); _ordSub?.cancel(); _custSub?.cancel();
+    _otpSub?.cancel(); _splashSub?.cancel(); _promoSub?.cancel(); _srvSub?.cancel(); _prodSub?.cancel(); _vouchSub?.cancel(); _ordSub?.cancel(); _custSub?.cancel(); _ledgerSub?.cancel();
     super.dispose();
   }
 }
-// AKHIR FILE data_store.dart
