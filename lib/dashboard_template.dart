@@ -6,11 +6,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'affiliate_page.dart';
 import 'app_config.dart';
 import 'auth_page.dart';
+import 'checkin_mission_page.dart';
 import 'cloudinary_service.dart';
 import 'create_nota_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
 import 'menu_layanan_page.dart';
+import 'mission_detail_page.dart';
+import 'point_history_page.dart';
 import 'promo_page.dart';
 import 'qr_member_widgets.dart';
 import 'service_detail_page.dart';
@@ -50,14 +53,15 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   String _selectedCategory = 'Voucher';
   String _searchQuery = '', _storeQuery = '';
   double _spinTurns = 0;
-  bool _uploadingAvatar = false, _verifyingGoogle = false;
+  bool _uploadingAvatar = false, _verifyingGoogle = false, _spinning = false, _checkingIn = false;
   DateTime? _lastBackPressTime;
 
   final _searchC = TextEditingController(), _storeSearchC = TextEditingController();
 
   @override
   void dispose() {
-    _searchC.dispose(); _storeSearchC.dispose();
+    _searchC.dispose();
+    _storeSearchC.dispose();
     super.dispose();
   }
 
@@ -101,6 +105,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Wrap(children: [
             ListTile(leading: const Icon(Icons.qr_code_2, color: JpColors.navy), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
+            ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.group_add, color: Colors.purple), title: const Text('Program Afiliasi (Komisi 10%)'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.casino, color: Colors.red), title: const Text('Mini Game Spin & Win'), onTap: () { Navigator.pop(ctx); setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); }),
           ]),
@@ -109,12 +114,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
-  void _openServiceDetailOrEdit(ServiceOrder s) => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ServiceDetailPage(ctrl: widget.ctrl, order: s),
-        ),
-      );
+  void _openServiceDetailOrEdit(ServiceOrder s) => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceDetailPage(ctrl: widget.ctrl, order: s)));
 
   Future<void> _openHelpAndComplaintsWa() async {
     final u = widget.ctrl.currentUser;
@@ -156,42 +156,9 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
-  void _showMyPointsSheet() {
-    final u = widget.ctrl.currentUser;
-    if (u == null) {
-      _promptLogin('melihat Point Saya');
-      return;
-    }
-    showModalBottomSheet(
-      context: context,
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Point Saya: ${u.points} Poin (${u.tier})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.primary)),
-            const SizedBox(height: 8),
-            Flexible(
-              child: widget.ctrl.pointHistories.isEmpty
-                  ? const Padding(padding: EdgeInsets.all(16), child: Text('Belum ada riwayat poin.'))
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: widget.ctrl.pointHistories.length,
-                      itemBuilder: (_, i) {
-                        final h = widget.ctrl.pointHistories[i];
-                        return ListTile(
-                          dense: true,
-                          title: Text(h.title),
-                          trailing: Text('${h.amount >= 0 ? "+" : ""}${h.amount} pts', style: TextStyle(fontWeight: FontWeight.bold, color: h.amount >= 0 ? Colors.green : Colors.red)),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
+  void _openPointHistory() {
+    if (widget.ctrl.isGuest) return _promptLogin('melihat Riwayat Member Point');
+    Navigator.push(context, MaterialPageRoute(builder: (_) => PointHistoryPage(ctrl: widget.ctrl)));
   }
 
   Future<void> _handleMenuTap(String id) async {
@@ -215,32 +182,20 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     if (id == 'service') { Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: widget.ctrl))); return; }
     if (id == 'lokasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage())); return; }
     if (id == 'affiliasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); return; }
+    if (id == 'checkin_misi') { Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); return; }
     if (id == 'voucher') { setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; }); return; }
     if (id == 'store') { setState(() { _selectedCategory = 'Semua'; _navIndex = 1; }); return; }
     if (id == 'mini_game') { setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); return; }
-    if (id == 'checkin_misi') { setState(() { _selectedCategory = 'Misi'; _navIndex = 1; }); return; }
     if (id == 'peringkat') { _showLeaderboardSheet(); return; }
-    if (id == 'point_saya') { _showMyPointsSheet(); return; }
+    if (id == 'point_saya') { _openPointHistory(); return; }
   }
 
   void _handleSmartBack(bool didPop, dynamic result) {
     if (didPop) return;
-    if (_searchQuery.isNotEmpty) {
-      setState(() { _searchQuery = ''; _searchC.clear(); });
-      return;
-    }
-    if (_storeQuery.isNotEmpty) {
-      setState(() { _storeQuery = ''; _storeSearchC.clear(); });
-      return;
-    }
-    if (_navIndex == 1 && _selectedCategory != 'Voucher') {
-      setState(() => _selectedCategory = 'Voucher');
-      return;
-    }
-    if (_navIndex != 0) {
-      setState(() => _navIndex = 0);
-      return;
-    }
+    if (_searchQuery.isNotEmpty) { setState(() { _searchQuery = ''; _searchC.clear(); }); return; }
+    if (_storeQuery.isNotEmpty) { setState(() { _storeQuery = ''; _storeSearchC.clear(); }); return; }
+    if (_navIndex == 1 && _selectedCategory != 'Voucher') { setState(() => _selectedCategory = 'Voucher'); return; }
+    if (_navIndex != 0) { setState(() => _navIndex = 0); return; }
 
     final now = DateTime.now();
     if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
@@ -321,6 +276,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   Widget _buildHomeScreen() {
     final ctrl = widget.ctrl;
     final u = ctrl.currentUser;
+    final eval = ctrl.getCurrentWeekEvaluation();
     final myServices = ctrl.isGuest ? <ServiceOrder>[] : ctrl.services.where((s) => s.customerPhone == u!.phone).toList();
     final filteredServices = _searchQuery.isEmpty
         ? myServices.take(3).toList()
@@ -373,7 +329,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                   ),
                   const SizedBox(height: 3),
                   GestureDetector(
-                    onTap: _showMyPointsSheet,
+                    onTap: _openPointHistory,
                     child: Row(children: [
                       const Icon(Icons.stars_rounded, color: JpColors.gold, size: 19),
                       const SizedBox(width: 4),
@@ -422,11 +378,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
             ),
             if (_searchQuery.isNotEmpty)
               IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }),
-            Container(
-              width: 38, height: 38,
-              decoration: const BoxDecoration(color: Color(0xFF1E56A0), shape: BoxShape.circle),
-              child: const Icon(Icons.search, color: Colors.white, size: 19),
-            ),
+            Container(width: 38, height: 38, decoration: const BoxDecoration(color: Color(0xFF1E56A0), shape: BoxShape.circle), child: const Icon(Icons.search, color: Colors.white, size: 19)),
           ]),
         ),
         const SizedBox(height: 16),
@@ -435,6 +387,38 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted, onNavigateInternal: _handleMenuTap),
           const SizedBox(height: 16),
           ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
+          const SizedBox(height: 12),
+
+          // KARTU SHORTCUT CHECK-IN & MISI
+          GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: _cardDeco(color: const Color(0xFFFFFBF2), border: JpColors.gold, r: 16),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42, height: 42,
+                    decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
+                    child: Icon(eval.alreadyCheckedInToday ? Icons.event_available : Icons.calendar_today, color: DashTheme.primary, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: DashTheme.textDark)),
+                      Text(
+                        ctrl.isGuest
+                            ? 'Login untuk klaim streak Senin–Minggu hingga +310 Poin!'
+                            : (eval.alreadyCheckedInToday ? 'Check-in hari ini selesai ✓ • Lihat kalender & misi' : 'Klaim +${eval.rewardIfCheckInNow} Poin hari ini sekarang!'),
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: eval.alreadyCheckedInToday ? const Color(0xFF1E8E3E) : DashTheme.primary),
+                      ),
+                    ]),
+                  ),
+                  const Icon(Icons.chevron_right, color: DashTheme.textDark),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
         ],
 
@@ -552,9 +536,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('Voucher & Store', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-        ]),
+        const Text('Voucher & Store', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
         const SizedBox(height: 10),
         Container(
           height: 44, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: _cardDeco(r: 14),
@@ -623,49 +605,169 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
 
   Widget _buildSpinGameCard() {
     final ctrl = widget.ctrl;
+    final gameCoins = ctrl.currentUser?.gameCoins ?? 100;
     return Container(
-      padding: const EdgeInsets.all(18), decoration: _cardDeco(),
+      padding: const EdgeInsets.all(18),
+      decoration: _cardDeco(),
       child: Column(children: [
         const Text('Mini Game: Spin & Win 2S', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+        const SizedBox(height: 4),
+        Text('Game Coin Saya: $gameCoins Coin (Terpisah dari Member Point)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.deepOrange)),
         const SizedBox(height: 14),
         AnimatedRotation(turns: _spinTurns, duration: const Duration(seconds: 2), curve: Curves.easeOutCubic, child: const CircleAvatar(radius: 50, backgroundColor: Colors.amber, child: Icon(Icons.casino, size: 52, color: Colors.deepOrange))),
         const SizedBox(height: 14),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: DashTheme.primary),
-          onPressed: () async {
-            if (ctrl.isGuest) return _promptLogin('memutar Mini Game');
-            setState(() => _spinTurns += 3 + Random().nextDouble());
-            await Future.delayed(const Duration(seconds: 2));
-            final res = await ctrl.spinWheelReward();
-            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res)));
-          },
-          child: Text(ctrl.canSpinFreeToday() || ctrl.isGuest ? 'Putar GRATIS Hari Ini!' : 'Putar Lagi (20 Poin)'),
+          onPressed: _spinning
+              ? null
+              : () async {
+                  if (ctrl.isGuest) return _promptLogin('memutar Mini Game');
+                  setState(() { _spinning = true; _spinTurns += 3 + Random().nextDouble(); });
+                  await Future.delayed(const Duration(seconds: 2));
+                  final res = await ctrl.spinWheelReward();
+                  if (mounted) {
+                    setState(() => _spinning = false);
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res)));
+                  }
+                },
+          child: Text(ctrl.canSpinFreeToday() || ctrl.isGuest ? 'Putar GRATIS Hari Ini!' : 'Putar Lagi (20 Game Coin)'),
         ),
       ]),
     );
   }
 
   Widget _buildMissionsAndCheckin() {
-    final ctrl = widget.ctrl, streak = ctrl.currentUser?.checkInStreak ?? 0;
-    final defs = [
-      {'id': 'm_email', 'title': 'Verifikasi Akun Gmail', 'desc': 'Verifikasi Gmail di menu Profil', 'pts': 50},
-      {'id': 'm_checkin', 'title': 'Check-in Hari Ini', 'desc': 'Klaim check-in harian', 'pts': 30},
-      {'id': 'm_spin', 'title': 'Putar Spin Wheel', 'desc': 'Mainkan mini game hari ini', 'pts': 25},
-    ];
+    final ctrl = widget.ctrl;
+    final eval = ctrl.getCurrentWeekEvaluation();
+    final missions = ctrl.buildMissionViewItems();
+    const dayLabels = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: List.generate(7, (i) {
-        final active = (i + 1) <= streak;
-        return Container(width: 42, padding: const EdgeInsets.symmetric(vertical: 8), decoration: _cardDeco(color: active ? DashTheme.primary : DashTheme.card, border: active ? DashTheme.primary : DashTheme.border, r: 12), child: Column(children: [Text('H${i + 1}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: active ? Colors.white : DashTheme.textDark)), Icon(active ? Icons.check_circle : Icons.circle_outlined, size: 14, color: active ? Colors.white : DashTheme.textMuted)]));
-      })),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: List.generate(7, (i) {
+          final d = i + 1;
+          final checked = eval.checkedDays.contains(d);
+          final isToday = d == eval.dayOfWeek;
+          return Container(
+            width: 42,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: _cardDeco(color: checked ? const Color(0xFF2E9E49) : (isToday ? DashTheme.primarySoft : DashTheme.card), border: checked ? const Color(0xFF2E9E49) : (isToday ? JpColors.orange : DashTheme.border), r: 12),
+            child: Column(children: [
+              Text(dayLabels[i], style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: checked ? Colors.white : DashTheme.textDark)),
+              Icon(checked ? Icons.check_circle : Icons.stars_rounded, size: 14, color: checked ? Colors.white : JpColors.gold),
+              Text('+${checked ? (eval.earnedByDay[d] ?? 0) : (eval.isStreakBroken ? ctrl.checkInConfig.brokenStreakReward : ctrl.checkInConfig.weeklyRewards[i])}', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: checked ? Colors.white : DashTheme.textMuted)),
+            ]),
+          );
+        }),
+      ),
       const SizedBox(height: 10),
-      SizedBox(width: double.infinity, child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: ctrl.isGuest ? () => _promptLogin('check-in') : (ctrl.canCheckInToday() ? () async { final pts = await ctrl.performDailyCheckIn(); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Check-in sukses! +$pts Poin'))); } : null), icon: const Icon(Icons.calendar_today, size: 18), label: Text(ctrl.isGuest ? 'Login untuk Check-in' : (ctrl.canCheckInToday() ? 'Klaim Check-in Hari Ini' : 'Sudah Check-in Hari Ini')))),
-      const SizedBox(height: 14),
-      ...defs.map((m) {
-        final id = m['id'] as String, pts = m['pts'] as int, title = m['title'] as String;
-        final claimed = ctrl.isMissionClaimed(id), completed = ctrl.isMissionCompleted(id);
-        return Card(child: ListTile(title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${m['desc']} (+$pts pts)'), trailing: claimed ? const Chip(label: Text('Selesai')) : FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: ctrl.isGuest ? () => _promptLogin('klaim Misi') : (completed ? () => ctrl.claimMission(id, pts, title) : null), child: Text(completed ? 'Klaim' : 'Belum'))));
-      }),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: DashTheme.primary),
+          onPressed: ctrl.isGuest
+              ? () => _promptLogin('check-in')
+              : (eval.canCheckInToday && !_checkingIn
+                  ? () async {
+                      setState(() => _checkingIn = true);
+                      final res = await ctrl.performDailyCheckInV2();
+                      if (mounted) {
+                        setState(() => _checkingIn = false);
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.message)));
+                      }
+                    }
+                  : null),
+          icon: const Icon(Icons.calendar_today, size: 18),
+          label: Text(ctrl.isGuest ? 'Login untuk Check-in' : (eval.canCheckInToday ? 'Check-in Hari Ini (+${eval.rewardIfCheckInNow} Poin)' : 'Sudah Check-in Hari Ini ✓')),
+        ),
+      ),
+      const SizedBox(height: 8),
+      SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
+          icon: const Icon(Icons.calendar_month, size: 18),
+          label: const Text('Buka Kalender Check-in & Detail Misi >'),
+        ),
+      ),
+      const SizedBox(height: 12),
+      ...missions.map((item) => Card(
+            child: ListTile(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MissionDetailPage(ctrl: ctrl, missionId: item.config.missionId))),
+              title: Text(item.config.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('${item.config.category} • +${item.config.rewardAmount} pts'),
+              trailing: item.isClaimed
+                  ? const Chip(label: Text('Selesai ✓'))
+                  : FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: item.isClaimable ? const Color(0xFF2E9E49) : DashTheme.primary),
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MissionDetailPage(ctrl: ctrl, missionId: item.config.missionId))),
+                      child: Text(item.isClaimable ? 'Klaim' : 'Detail'),
+                    ),
+            ),
+          )),
     ]);
+  }
+
+  Future<void> _showEditProfileDialog(MemberUser u) async {
+    final nameC = TextEditingController(text: u.name);
+    final birthC = TextEditingController(text: u.birthDate);
+    final cityC = TextEditingController(text: u.city);
+    String gender = u.gender.isNotEmpty ? u.gender : 'Laki-laki';
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Lengkapi Profil Member'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Lengkap', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: birthC,
+                  readOnly: true,
+                  decoration: const InputDecoration(labelText: 'Tanggal Lahir', border: OutlineInputBorder(), suffixIcon: Icon(Icons.calendar_today)),
+                  onTap: () async {
+                    final d = await showDatePicker(context: ctx, initialDate: u.birthDateParsed ?? DateTime(2000, 1, 1), firstDate: DateTime(1950), lastDate: DateTime.now());
+                    if (d != null) setDlg(() => birthC.text = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: gender,
+                  decoration: const InputDecoration(labelText: 'Jenis Kelamin', border: OutlineInputBorder()),
+                  items: ['Laki-laki', 'Perempuan'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                  onChanged: (v) => setDlg(() => gender = v ?? 'Laki-laki'),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: cityC, decoration: const InputDecoration(labelText: 'Kota / Alamat', border: OutlineInputBorder())),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              onPressed: () async {
+                final errSave = await widget.ctrl.updateMemberProfile(name: nameC.text, birthDate: birthC.text, city: cityC.text, gender: gender);
+                if (errSave != null) {
+                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(errSave)));
+                  return;
+                }
+                if (!widget.ctrl.isMissionClaimed('perm_complete_profile')) {
+                  await widget.ctrl.claimMissionV2('perm_complete_profile');
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil berhasil disimpan!')));
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildProfileScreen() {
@@ -681,6 +783,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         OutlinedButton.icon(onPressed: _openHelpAndComplaintsWa, icon: const Icon(Icons.support_agent, color: Colors.green), label: const Text('Bantuan & Aduan (WhatsApp)')),
       ])));
     }
+
+    final profileOk = LoyaltyEngine.validateProfileCompleteness(name: u.name, phone: u.phone, isWaVerified: u.isWaVerified, birthDate: u.birthDateParsed, cityOrAddress: u.city).ok;
 
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 28), children: [
       const Center(child: Text('Profil Member', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
@@ -698,7 +802,13 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               final res = await CloudinaryService.pickAndUpload(context, folder: '2s_member/profiles');
               if (!mounted) return;
               setState(() => _uploadingAvatar = false);
-              if (res?.url != null) await ctrl.updateProfilePhoto(res!.url!);
+              if (res?.url != null) {
+                await ctrl.updateProfilePhoto(res!.url!);
+                if (!ctrl.isMissionClaimed('perm_profile_photo')) {
+                  final err = await ctrl.claimMissionV2('perm_profile_photo');
+                  if (mounted && err == null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Foto profil tersimpan! Bonus +20 Poin!')));
+                }
+              }
             }),
             const SizedBox(width: 8),
             _miniIconBtn(Icons.qr_code_2, () => showMemberQrDialog(context, u)),
@@ -708,8 +818,36 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ])),
       ]),
       const SizedBox(height: 16),
-      Row(children: [_statCard(Icons.stars, JpColors.gold, '${u.points}', 'Poin'), const SizedBox(width: 10), _statCard(Icons.workspace_premium, Colors.blue, u.tier, 'Tier'), const SizedBox(width: 10), _statCard(Icons.local_fire_department, Colors.deepOrange, '${u.checkInStreak} Hr', 'Streak')]),
+      Row(children: [
+        Expanded(child: GestureDetector(onTap: _openPointHistory, child: _statCardInner(Icons.stars, JpColors.gold, '${u.points}', 'Poin >'))),
+        const SizedBox(width: 10),
+        _statCard(Icons.workspace_premium, Colors.blue, u.tier, 'Tier'),
+        const SizedBox(width: 10),
+        _statCard(Icons.local_fire_department, Colors.deepOrange, '${u.totalCheckIns}x', 'Check-in'),
+      ]),
       const SizedBox(height: 10),
+
+      // LENGKAPI PROFIL (+30 POIN)
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: _cardDeco(r: 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Data Profil ${profileOk ? "Lengkap ✓" : "(+30 Poin)"}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text(profileOk ? '${u.city} • Lahir: ${u.birthDate}' : 'Lengkapi Tgl Lahir & Kota untuk klaim +30 Poin', style: const TextStyle(fontSize: 12, color: DashTheme.textMuted)),
+                ],
+              ),
+            ),
+            FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () => _showEditProfileDialog(u), child: Text(profileOk ? 'Edit' : 'Lengkapi')),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      Card(child: ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Kalender bulanan, misi harian & permanen'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))))),
       Card(child: ListTile(leading: const Icon(Icons.support_agent, color: Colors.green), title: const Text('Bantuan & Aduan', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Hubungi Admin 2S Service via WhatsApp'), trailing: const Icon(Icons.chevron_right), onTap: _openHelpAndComplaintsWa)),
       const SizedBox(height: 10),
       Container(padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16), child: Row(children: [
@@ -730,22 +868,16 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                 children: [
                   const Icon(Icons.check_circle, color: Color(0xFF1E8E3E), size: 20),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Color(0xFF1E8E3E), fontWeight: FontWeight.w800, fontSize: 13)),
-                  ),
+                  Expanded(child: Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Color(0xFF1E8E3E), fontWeight: FontWeight.w800, fontSize: 13))),
                 ],
               )
             else ...[
-              const Text('Tekan tombol di bawah untuk verifikasi akun Gmail Anda via Google Sign-In secara instan.', style: TextStyle(fontSize: 12, color: DashTheme.textMuted)),
+              const Text('Verifikasi akun Gmail Anda via Firebase Authentication untuk klaim +50 Member Poin.', style: TextStyle(fontSize: 12, color: DashTheme.textMuted)),
               const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity, height: 44,
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
+                  style: OutlinedButton.styleFrom(backgroundColor: Colors.white, side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                   onPressed: _verifyingGoogle
                       ? null
                       : () async {
@@ -756,8 +888,12 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                           if (err != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
                           else ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Selamat! Akun Gmail Anda berhasil diverifikasi (+50 Poin).')));
                         },
-                  child: _verifyingGoogle ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Row(mainAxisAlignment: MainAxisAlignment.center, children: const [Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFDB4437))), SizedBox(width: 8), Text('Verifikasi dengan Gmail / Google', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: DashTheme.textDark))]),
+                  child: _verifyingGoogle ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFDB4437))), SizedBox(width: 8), Text('Verifikasi dengan Gmail / Google', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: DashTheme.textDark))]),
                 ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MissionDetailPage(ctrl: ctrl, missionId: 'perm_verify_email'))),
+                child: const Text('Atau verifikasi lewat Link Email >', style: TextStyle(fontSize: 12)),
               ),
             ],
           ],
@@ -773,33 +909,14 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     ]);
   }
 
-  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w900,
-            color: DashTheme.textDark,
-          ),
-        ),
-        if (onSeeAll != null)
-          GestureDetector(
-            onTap: onSeeAll,
-            child: const Text(
-              'Lihat Semua >',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: DashTheme.primary,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) => Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+          if (onSeeAll != null)
+            GestureDetector(onTap: onSeeAll, child: const Text('Lihat Semua >', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DashTheme.primary))),
+        ],
+      );
 
   Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color? bg}) {
     final color = bg ?? DashTheme.primary;
@@ -808,48 +925,24 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: onTap == null ? 0.45 : 1.0),
-          borderRadius: BorderRadius.circular(10),
-        ),
+        decoration: BoxDecoration(color: color.withValues(alpha: onTap == null ? 0.45 : 1.0), borderRadius: BorderRadius.circular(10)),
         child: Icon(icon, color: Colors.white, size: 18),
       ),
     );
   }
 
-  Widget _statCard(IconData icon, Color color, String value, String label) {
-    return Expanded(
-      child: Container(
+  Widget _statCard(IconData icon, Color color, String value, String label) => Expanded(child: _statCardInner(icon, color, value, label));
+
+  Widget _statCardInner(IconData icon, Color color, String value, String label) => Container(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         decoration: _cardDeco(r: 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w900,
-                color: DashTheme.textDark,
-              ),
-            ),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: DashTheme.textMuted,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, color: color, size: 22),
+          const SizedBox(height: 4),
+          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+          Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: DashTheme.textMuted)),
+        ]),
+      );
 
   void _showCheckoutDialog(StoreProduct p) {
     bool usePts = true; String delivery = 'Ambil di Toko'; final voucherC = TextEditingController();
