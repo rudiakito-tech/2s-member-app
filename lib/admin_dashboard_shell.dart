@@ -10,6 +10,7 @@ import 'promo_page.dart';
 import 'qr_member_widgets.dart';
 import 'service_progress_page.dart';
 import 'splash_admin_page.dart';
+import 'admin_loyalty_page.dart';
 
 Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
   if (s.customerPhone.startsWith('TEMP-')) return;
