@@ -148,7 +148,7 @@ function getWitaParts(date = new Date()) {
   const year = w.getUTCFullYear();
   const month = w.getUTCMonth() + 1;
   const day = w.getUTCDate();
-  const jsDay = w.getUTCDay(); // 0=Sun..6=Sat
+  const jsDay = w.getUTCDay();
   const dayOfWeek = jsDay === 0 ? 7 : jsDay; // 1=Senin..7=Minggu
   const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   const monday = new Date(Date.UTC(year, month - 1, day - (dayOfWeek - 1)));
@@ -237,7 +237,6 @@ function writeLedgerInTx(tx, userRef, currentBalance, { type, source, referenceI
     idempotencyKey,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  // Kompatibilitas riwayat lama
   tx.set(userRef.collection('point_histories').doc(idempotencyKey), {
     title: description,
     amount: points,
@@ -342,10 +341,28 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, phone, sessionToken: signSessionToken(phone) });
     }
 
-    // AUTH REQUIRED FOR ALL ACTIONS BELOW
     const callerPhone = await resolveCaller(req, body);
     if (!callerPhone) {
       return res.status(401).json({ ok: false, error: 'Sesi login tidak valid atau kedaluwarsa. Silakan login ulang.' });
+    }
+
+    // UPDATE PROFIL MEMBER
+    if (action === 'update_profile') {
+      const name = String(body.name || '').trim();
+      const birthDate = String(body.birthDate || '').trim();
+      const city = String(body.city || '').trim();
+      const gender = String(body.gender || '').trim();
+      if (!name || name.toLowerCase() === 'member 2s') return res.status(400).json({ ok: false, error: 'Nama lengkap wajib diisi.' });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return res.status(400).json({ ok: false, error: 'Format tanggal lahir wajib YYYY-MM-DD.' });
+      if (city.length < 3) return res.status(400).json({ ok: false, error: 'Kota / alamat wajib diisi.' });
+      await db.collection('users').doc(callerPhone).update({
+        name,
+        birthDate,
+        city,
+        gender,
+        profileUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return res.status(200).json({ ok: true });
     }
 
     // 2. CHECK-IN HARIAN (SENIN-MINGGU WITA)
@@ -361,7 +378,6 @@ module.exports = async (req, res) => {
           getCheckInConfig(tx),
           tx.get(userRef),
           tx.get(todayRef),
-          tx.get(weekRef),
           tx.get(userRef.collection('checkIns').where('weekKey', '==', wita.weekKey)),
           tx.get(txCheckRef),
         ]);
@@ -476,11 +492,11 @@ module.exports = async (req, res) => {
         const reqType = (mission.requirements && mission.requirements.type) || missionId;
         const userUpdates = {};
 
-        // Validasi syarat per misi
         if (reqType === 'email_verified') {
           const emailUsersSnap = await tx.get(db.collection('users').where('email', '==', verifiedFirebaseEmail).limit(2));
-          const usedByOther = emailUsersSnap.docs.some((d) => d.id !== callerPhone);
-          if (usedByOther) throw fail(409, `Email ${verifiedFirebaseEmail} sudah dipakai member lain.`);
+          if (emailUsersSnap.docs.some((d) => d.id !== callerPhone)) {
+            throw fail(409, `Email ${verifiedFirebaseEmail} sudah dipakai member lain.`);
+          }
           userUpdates.email = verifiedFirebaseEmail;
           userUpdates.isEmailVerified = true;
           userUpdates.emailMissionClaimed = true;
@@ -493,16 +509,18 @@ module.exports = async (req, res) => {
           }
           userUpdates.profileCompleted = true;
         } else if (reqType === 'profile_photo') {
-          const photoUrl = String(uData.photoUrl || '').trim();
-          if (!photoUrl.startsWith('http')) throw fail(400, 'Upload dan simpan foto profil terlebih dahulu.');
+          if (!String(uData.photoUrl || '').trim().startsWith('http')) {
+            throw fail(400, 'Upload dan simpan foto profil terlebih dahulu.');
+          }
         } else if (reqType === 'first_referral') {
           const myCode = String(uData.referralCode || '');
           if (!myCode) throw fail(400, 'Kode referral tidak tersedia.');
           const refFriends = await tx.get(
             db.collection('users').where('referredBy', '==', myCode).where('isWaVerified', '==', true).limit(2)
           );
-          const validFriend = refFriends.docs.some((d) => d.id !== callerPhone);
-          if (!validFriend) throw fail(400, 'Belum ada teman valid yang mendaftar menggunakan kode referral Anda.');
+          if (!refFriends.docs.some((d) => d.id !== callerPhone)) {
+            throw fail(400, 'Belum ada teman valid yang mendaftar menggunakan kode referral Anda.');
+          }
           userUpdates.firstReferralRewarded = true;
         } else if (reqType === 'use_referral') {
           const existingRef = String(uData.referredBy || '').trim();
@@ -531,14 +549,11 @@ module.exports = async (req, res) => {
             const sd = d.data();
             if (sd.status === 'Dibatalkan' || sd.isCostConfirmed === false) return false;
             const ts = sd.completedAt || sd.createdAt;
-            if (!ts || !ts.toDate) return false;
-            return getWitaParts(ts.toDate()).dateKey === wita.dateKey;
+            return ts && ts.toDate && getWitaParts(ts.toDate()).dateKey === wita.dateKey;
           });
           if (!hasPaidToday) throw fail(400, 'Belum ada transaksi service lunas terkonfirmasi hari ini.');
         } else if (reqType === 'use_voucher') {
-          const ordSnap = await tx.get(
-            db.collection('store_orders').where('customerPhone', '==', callerPhone).limit(15)
-          );
+          const ordSnap = await tx.get(db.collection('store_orders').where('customerPhone', '==', callerPhone).limit(15));
           const minSpend = Number((mission.requirements && mission.requirements.minSpend) || 0);
           const matchedOrder = ordSnap.docs.some((d) => {
             const od = d.data();
@@ -592,7 +607,7 @@ module.exports = async (req, res) => {
         const userSnap = await tx.get(userRef);
         if (!userSnap.exists) throw fail(404, 'Akun tidak ditemukan.');
         const u = userSnap.data() || {};
-        let gameCoins = Number(u.gameCoins ?? 100); // Modal awal game coins terpisah
+        let gameCoins = Number(u.gameCoins ?? 100);
         const isFreeToday = String(u.lastSpinDateKey || '') !== wita.dateKey;
         if (!isFreeToday) {
           if (gameCoins < 20) throw fail(400, 'Game Coin tidak cukup (butuh 20 Game Coin).');
@@ -656,7 +671,6 @@ module.exports = async (req, res) => {
       return res.status(403).json({ ok: false, error: 'Akses ditolak: Khusus Admin 2S.' });
     }
 
-    // 6. HITUNG & BERIKAN POIN SERVICE (Rp1.000 = 1 POIN + BONUS HARIAN +10)
     if (action === 'award_service_points') {
       const serviceId = String(body.serviceId || '').trim();
       if (!serviceId) return res.status(400).json({ ok: false, error: 'serviceId wajib diisi.' });
@@ -705,7 +719,7 @@ module.exports = async (req, res) => {
           type: 'credit',
           source: 'service',
           referenceId: serviceId,
-          description: `Poin Servis ${s.invoiceNo || serviceId} (${effectivePaid})`,
+          description: `Poin Servis ${s.invoiceNo || serviceId} (Rp ${effectivePaid})`,
           points: txPoints,
           idempotencyKey: srvIdempKey,
         });
@@ -713,14 +727,13 @@ module.exports = async (req, res) => {
         let dailyBonus = 0;
         if (!bonusSnap.exists) {
           dailyBonus = cfg.serviceDailyBonusReward;
-          const bonusIdempKey = `mission_${custPhone}_${bonusClaimId}`;
           balance = writeLedgerInTx(tx, custRef, balance, {
             type: 'credit',
             source: 'daily_mission',
             referenceId: bonusClaimId,
             description: `Bonus Misi Service Harian (${wita.dateKey})`,
             points: dailyBonus,
-            idempotencyKey: bonusIdempKey,
+            idempotencyKey: `mission_${custPhone}_${bonusClaimId}`,
           });
           tx.set(bonusClaimRef, {
             claimId: bonusClaimId,
@@ -745,7 +758,6 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, ...result });
     }
 
-    // 7. KOREKSI POIN JIKA SERVICE DIBATALKAN / REFUND SETELAH POIN MASUK
     if (action === 'reverse_service_points') {
       const serviceId = String(body.serviceId || '').trim();
       const reason = String(body.reason || 'Pembatalan / Refund transaksi service');
@@ -756,9 +768,7 @@ module.exports = async (req, res) => {
         const srvSnap = await tx.get(srvRef);
         if (!srvSnap.exists) throw fail(404, 'Data service tidak ditemukan.');
         const s = srvSnap.data() || {};
-        if (!s.pointsAwarded || s.pointsReversed) {
-          return { reversed: false, amount: 0 };
-        }
+        if (!s.pointsAwarded || s.pointsReversed) return { reversed: false, amount: 0 };
         const custPhone = String(s.customerPhone || '');
         const awarded = Number(s.awardedPointsAmount || 0);
         if (!custPhone || awarded <= 0) return { reversed: false, amount: 0 };
@@ -785,7 +795,34 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, ...result });
     }
 
-    // 8. ADMIN SEED & KELOLA KONFIGURASI MISI / CHECK-IN
+    if (action === 'admin_adjust_points') {
+      const targetPhone = normalizePhone(body.targetPhone);
+      const points = Math.trunc(Number(body.points || 0));
+      const description = String(body.description || 'Penyesuaian Poin Admin');
+      const refId = String(body.referenceId || `adj_${Date.now()}`);
+      if (targetPhone.length < 9 || points === 0) return res.status(400).json({ ok: false, error: 'Target / nominal poin tidak valid.' });
+
+      const result = await db.runTransaction(async (tx) => {
+        const userRef = db.collection('users').doc(targetPhone);
+        const idempKey = `admin_adj_${targetPhone}_${refId}`;
+        const [userSnap, txSnap] = await Promise.all([tx.get(userRef), tx.get(userRef.collection('pointTransactions').doc(idempKey))]);
+        if (!userSnap.exists) throw fail(404, 'Member tidak ditemukan.');
+        if (txSnap.exists) throw fail(409, 'Penyesuaian sudah diproses.');
+        const curPts = Number(userSnap.data().points || 0);
+        const newPts = writeLedgerInTx(tx, userRef, curPts, {
+          type: 'adjustment',
+          source: 'admin_adjustment',
+          referenceId: refId,
+          description,
+          points,
+          idempotencyKey: idempKey,
+        });
+        tx.update(userRef, { points: newPts });
+        return { newBalance: newPts };
+      });
+      return res.status(200).json({ ok: true, ...result });
+    }
+
     if (action === 'seed_default_configs') {
       const cfgRef = db.collection('checkInConfigs').doc('default');
       if (!(await cfgRef.get()).exists) {
