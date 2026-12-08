@@ -879,9 +879,39 @@ class AppDataController extends ChangeNotifier {
     });
   }
 
+  Future<void> refreshLeaderboard() async {
+    await _loadLeaderboard();
+    notifyListeners();
+  }
+
+  int? get myLeaderboardRank {
+    if (currentUser == null) return null;
+    final idx = leaderboard.indexWhere((e) => e['id'] == currentUser!.id);
+    return idx >= 0 ? idx + 1 : null;
+  }
+
   Future<void> _loadLeaderboard() async {
-    final snap = await _db.collection('users').orderBy('points', descending: true).limit(10).get();
-    leaderboard = snap.docs.map((doc) { final d = doc.data(), pts = ((d['points'] ?? 0) as num).toInt(); return {'name': d['name'] ?? 'Member', 'points': pts, 'tier': pts >= 2000 ? 'Platinum' : (pts >= 1000 ? 'Gold' : (pts >= 400 ? 'Silver' : 'Bronze'))}; }).toList();
+    final snap = await _db.collection('users').orderBy('points', descending: true).limit(100).get();
+    final filtered = <Map<String, dynamic>>[];
+    for (final doc in snap.docs) {
+      final id = doc.id;
+      if (id.startsWith('TEMP-') || AppConfig.adminWaNumbers.contains(id)) continue;
+      final d = doc.data();
+      if (d['mergedTo'] != null && d['mergedTo'].toString().isNotEmpty) continue;
+      final pts = ((d['points'] ?? 0) as num).toInt();
+      filtered.add({
+        'id': id,
+        'name': (d['name'] ?? 'Member 2S').toString(),
+        'points': pts,
+        'photoUrl': (d['photoUrl'] ?? '').toString(),
+        'isWaVerified': d['isWaVerified'] ?? false,
+        'referralCode': (d['referralCode'] ?? '2S-$id').toString(),
+        'totalCheckIns': ((d['totalCheckIns'] ?? 0) as num).toInt(),
+        'tier': pts >= 2000 ? 'Platinum' : (pts >= 1000 ? 'Gold' : (pts >= 400 ? 'Silver' : 'Bronze')),
+      });
+      if (filtered.length >= 50) break;
+    }
+    leaderboard = filtered;
   }
 
   // CHECK-IN, MISI, & GAME POINT (TERPISAH)
