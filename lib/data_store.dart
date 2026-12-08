@@ -8,23 +8,33 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_config.dart';
+import 'loyalty_api_service.dart';
+import 'loyalty_engine.dart';
+import 'loyalty_models.dart';
 import 'models.dart';
 export 'models.dart';
+export 'loyalty_models.dart';
+export 'loyalty_engine.dart';
 
 class AppDataController extends ChangeNotifier {
   static const List<String> serviceStages = ['Diterima', 'Dicek', 'Diperbaiki', 'Selesai', 'Diambil', 'Dibatalkan'];
 
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   SplashConfig splashConfig = const SplashConfig();
+  CheckInConfig checkInConfig = const CheckInConfig();
   MemberUser? currentUser;
   bool isInitialized = false;
   int extraStoreDiscount = 0;
 
   bool _googleReady = false, _seededProducts = false, _seededPromos = false;
-  String? pendingGoogleEmail, pendingGoogleName, pendingRegisterPhotoUrl, verifiedResetPhone;
+  String? pendingGoogleEmail, pendingGoogleName, pendingRegisterPhotoUrl, verifiedResetPhone, _sessionToken;
+  DateTime? _serverUtcAtSync, _deviceUtcAtSync;
+  String _sharedAppTodayKey = '';
+  bool _hasVerifiedReferralFriend = false;
+  final Set<String> _completedLocalEventIds = {};
 
-  StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub;
-  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub;
+  StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub, _userDocSub, _checkInCfgSub;
+  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub;
 
   List<PromoBannerItem> promos = [];
   List<ServiceOrder> services = [];
@@ -32,15 +42,40 @@ class AppDataController extends ChangeNotifier {
   List<VoucherItem> vouchers = [];
   List<StoreOrder> storeOrders = [];
   List<PointHistory> pointHistories = [];
+  List<PointTransaction> pointTransactions = [];
   List<Map<String, dynamic>> leaderboard = [];
   List<MemberUser> allCustomers = [];
   List<CashLedgerItem> cashLedgers = [];
+  Map<String, CheckInRecord> checkInRecords = {};
+  List<MissionConfig> missionConfigs = [];
+  Map<String, DateTime> missionClaims = {};
 
   bool get isGuest => currentUser == null;
   bool get canUseAdmin => !isGuest && AppConfig.adminWaNumbers.contains(currentUser!.phone);
-
-  // ADMIN MODE LANGSUNG OTOMATIS & PERMANEN JIKA NOMOR TERDAFTAR SEBAGAI ADMIN
   bool get isAdminMode => canUseAdmin;
+  bool get hasTrustedSession => _sessionToken != null && _sessionToken!.isNotEmpty;
+
+  DateTime get currentServerUtc {
+    if (_serverUtcAtSync != null && _deviceUtcAtSync != null) {
+      return _serverUtcAtSync!.add(DateTime.now().toUtc().difference(_deviceUtcAtSync!));
+    }
+    return DateTime.now().toUtc();
+  }
+
+  String get currentWitaDateKey => LoyaltyEngine.dateKeyForServerTime(currentServerUtc);
+  String get currentWitaWeekKey => LoyaltyEngine.weekKeyForServerTime(currentServerUtc);
+
+  Future<void> syncServerTime() async {
+    final res = await LoyaltyApiService.fetchServerTimeAndConfig();
+    if (res['ok'] == true && res['serverTimeUtc'] != null) {
+      _serverUtcAtSync = DateTime.tryParse(res['serverTimeUtc'].toString())?.toUtc();
+      _deviceUtcAtSync = DateTime.now().toUtc();
+      if (res['checkInConfig'] is Map<String, dynamic>) {
+        checkInConfig = CheckInConfig.fromMap(res['checkInConfig'] as Map<String, dynamic>);
+      }
+      notifyListeners();
+    }
+  }
 
   int servicePaidAmount(ServiceOrder s) {
     if (s.status == 'Dibatalkan') return 0;
@@ -57,22 +92,17 @@ class AppDataController extends ChangeNotifier {
   int get totalCashInFromCustomers => services.where((s) => !isNonCashPayment(s.paymentMethod)).fold(0, (sum, s) => sum + servicePaidAmount(s));
   int get totalNonCashInFromCustomers => services.where((s) => isNonCashPayment(s.paymentMethod)).fold(0, (sum, s) => sum + servicePaidAmount(s));
   int get totalServiceRevenueAll => totalCashInFromCustomers + totalNonCashInFromCustomers;
-
   int get totalSparepartFromCash => services.where((s) => s.sparepartSource == 'Kas Toko').fold(0, (sum, s) => sum + s.sparepartCost);
   int get totalSparepartFromOwner => services.where((s) => s.sparepartSource == 'TF dari Owner').fold(0, (sum, s) => sum + s.sparepartCost);
-
   int get totalLedgerIn => cashLedgers.where((l) => l.type == 'IN').fold(0, (sum, l) => sum + l.amount);
   int get totalLedgerOut => cashLedgers.where((l) => l.type == 'OUT').fold(0, (sum, l) => sum + l.amount);
   int get totalOwnerCashIn => cashLedgers.where((l) => l.type == 'OWNER').fold(0, (sum, l) => sum + l.amount);
   int get totalSetorToOwner => cashLedgers.where((l) => l.type == 'SETOR').fold(0, (sum, l) => sum + l.amount);
-
-  // SISA KAS TUNAI REAL-TIME DI LACI TOKO
   int get netStoreCash => (totalCashInFromCustomers + totalLedgerIn + totalOwnerCashIn) - (totalSparepartFromCash + totalLedgerOut + totalSetorToOwner);
 
   Map<String, int> calculateFinancialSummary({DateTime? startDate, DateTime? endDate}) {
     final DateTime? start = startDate != null ? DateTime(startDate.year, startDate.month, startDate.day) : null;
     final DateTime? endExcl = endDate != null ? DateTime(endDate.year, endDate.month, endDate.day).add(const Duration(days: 1)) : null;
-
     bool inRange(DateTime dt) {
       if (start != null && dt.isBefore(start)) return false;
       if (endExcl != null && !dt.isBefore(endExcl)) return false;
@@ -83,18 +113,11 @@ class AppDataController extends ChangeNotifier {
     for (final s in services) {
       if (!inRange(s.createdAt)) continue;
       final paid = servicePaidAmount(s);
-      if (isNonCashPayment(s.paymentMethod)) {
-        srvNonCashIn += paid;
-      } else {
-        srvCashIn += paid;
-      }
-      if (s.sparepartSource == 'Kas Toko') {
-        spCash += s.sparepartCost;
-      } else if (s.sparepartSource == 'TF dari Owner') {
-        spOwner += s.sparepartCost;
-      } else if (s.sparepartCost > 0) {
-        spCash += s.sparepartCost;
-      }
+      if (isNonCashPayment(s.paymentMethod)) srvNonCashIn += paid;
+      else srvCashIn += paid;
+      if (s.sparepartSource == 'Kas Toko') spCash += s.sparepartCost;
+      else if (s.sparepartSource == 'TF dari Owner') spOwner += s.sparepartCost;
+      else if (s.sparepartCost > 0) spCash += s.sparepartCost;
     }
 
     int ledIn = 0, ledOut = 0, ledOwner = 0, ledSetor = 0;
@@ -111,23 +134,11 @@ class AppDataController extends ChangeNotifier {
     final netProfit = grossIncome - totalExpense;
     final cashInDrawer = srvCashIn + ledIn + ledOwner;
     final cashOutDrawer = spCash + ledOut + ledSetor;
-    final cashDrawerDelta = cashInDrawer - cashOutDrawer;
-
     return {
-      'srvCashIn': srvCashIn,
-      'srvNonCashIn': srvNonCashIn,
-      'ledIn': ledIn,
-      'grossIncome': grossIncome,
-      'spCash': spCash,
-      'spOwner': spOwner,
-      'ledOut': ledOut,
-      'totalExpense': totalExpense,
-      'netProfit': netProfit,
-      'ledOwner': ledOwner,
-      'ledSetor': ledSetor,
-      'cashInDrawer': cashInDrawer,
-      'cashOutDrawer': cashOutDrawer,
-      'cashDrawerDelta': cashDrawerDelta,
+      'srvCashIn': srvCashIn, 'srvNonCashIn': srvNonCashIn, 'ledIn': ledIn, 'grossIncome': grossIncome,
+      'spCash': spCash, 'spOwner': spOwner, 'ledOut': ledOut, 'totalExpense': totalExpense, 'netProfit': netProfit,
+      'ledOwner': ledOwner, 'ledSetor': ledSetor, 'cashInDrawer': cashInDrawer, 'cashOutDrawer': cashOutDrawer,
+      'cashDrawerDelta': cashInDrawer - cashOutDrawer,
     };
   }
 
@@ -138,13 +149,7 @@ class AppDataController extends ChangeNotifier {
     return 'Diterima';
   }
 
-  String get todayKey {
-    final n = DateTime.now();
-    return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
-  }
-
-  bool _isSameDay(DateTime? d) => d != null && d.year == DateTime.now().year && d.month == DateTime.now().month && d.day == DateTime.now().day;
-
+  String get todayKey => currentWitaDateKey;
   String normalizePhone(String p) {
     var d = p.replaceAll(RegExp(r'\D'), '');
     if (d.startsWith('0')) d = '62${d.substring(1)}';
@@ -162,7 +167,10 @@ class AppDataController extends ChangeNotifier {
     return '${value < 0 ? "-" : ""}Rp $buf';
   }
 
-  String formatDateTime(DateTime dt) => '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} • ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  String formatDateTime(DateTime dt) {
+    final w = LoyaltyEngine.toWitaClock(dt);
+    return '${w.day.toString().padLeft(2, '0')}/${w.month.toString().padLeft(2, '0')}/${w.year} • ${w.hour.toString().padLeft(2, '0')}:${w.minute.toString().padLeft(2, '0')}';
+  }
 
   String buildWaOtpMessage(String code) => '*Konfirmasi Akun 2S Member*\n\nPesan ini digunakan untuk mengonfirmasi kepemilikan nomor WhatsApp akun Anda. Setelah mengirim pesan ini, silakan buka kembali aplikasi *2S Member*.\n\nKode Verifikasi: *$code*';
 
@@ -173,9 +181,7 @@ class AppDataController extends ChangeNotifier {
     final altDigits = digits.startsWith('0') && digits.length > 1 ? '62${digits.substring(1)}' : digits;
     return allCustomers.where((m) {
       if (m.id.startsWith('TEMP-')) return false;
-      if (digits.isNotEmpty) {
-        if (m.phone.contains(digits) || m.phone.contains(altDigits)) return true;
-      }
+      if (digits.isNotEmpty && (m.phone.contains(digits) || m.phone.contains(altDigits))) return true;
       return m.name.toLowerCase().contains(q);
     }).take(25).toList();
   }
@@ -200,9 +206,12 @@ class AppDataController extends ChangeNotifier {
       final refSnap = await _db.collection('users').where('referredBy', isEqualTo: currentUser!.referralCode).get();
       final total = refSnap.docs.length;
       final success = refSnap.docs.where((d) => (d.data()['isWaVerified'] ?? false) == true).length;
+      _hasVerifiedReferralFriend = success > 0;
       int commissionPts = 0;
-      for (final h in pointHistories) {
-        if (h.title.startsWith('Komisi Affiliate')) commissionPts += h.amount;
+      for (final t in pointTransactions) {
+        if (t.source == 'referral' || t.description.startsWith('Komisi Affiliate') || t.referenceId.startsWith('perm_first_referral')) {
+          commissionPts += t.points;
+        }
       }
       return {'total': total, 'success': success, 'commission': commissionPts * 100};
     } catch (_) {
@@ -218,7 +227,12 @@ class AppDataController extends ChangeNotifier {
         splashConfig = SplashConfig.fromMap(jsonDecode(cachedSplash) as Map<String, dynamic>);
         notifyListeners();
       }
+      _sessionToken = prefs.getString('2s_session_token');
+      _sharedAppTodayKey = prefs.getString('2s_shared_app_date') ?? '';
+      await syncServerTime();
       _listenSplashConfig();
+      _listenCheckInConfig();
+      _listenMissionConfigs();
       _listenPromos();
       _listenStoreCatalog();
       await _loadLeaderboard();
@@ -242,6 +256,48 @@ class AppDataController extends ChangeNotifier {
         await prefs.setString('2s_splash_config', jsonEncode(splashConfig.toMap()));
         notifyListeners();
       }
+    });
+  }
+
+  void _listenCheckInConfig() {
+    _checkInCfgSub?.cancel();
+    _checkInCfgSub = _db.collection('checkInConfigs').doc('default').snapshots().listen((snap) {
+      if (snap.exists && snap.data() != null) {
+        checkInConfig = CheckInConfig.fromMap(snap.data()!);
+        notifyListeners();
+      }
+    });
+  }
+
+  void _listenMissionConfigs() {
+    _missionCfgSub?.cancel();
+    _missionCfgSub = _db.collection('missionConfigs').orderBy('sortOrder').snapshots().listen((snap) {
+      if (snap.docs.isEmpty) {
+        missionConfigs = LoyaltyEngine.defaultMissionConfigs();
+      } else {
+        missionConfigs = snap.docs.map((doc) {
+          final d = doc.data();
+          return MissionConfig(
+            missionId: (d['missionId'] ?? doc.id).toString(),
+            title: (d['title'] ?? '-').toString(),
+            description: (d['description'] ?? '').toString(),
+            missionType: (d['missionType'] ?? 'event').toString(),
+            category: (d['category'] ?? 'Event').toString(),
+            rewardType: (d['rewardType'] ?? 'member_point').toString(),
+            rewardAmount: ((d['rewardAmount'] ?? 0) as num).toInt(),
+            startAt: (d['startAt'] as Timestamp?)?.toDate(),
+            endAt: (d['endAt'] as Timestamp?)?.toDate(),
+            resetType: (d['resetType'] ?? 'daily').toString(),
+            maxClaim: ((d['maxClaim'] ?? 1) as num).toInt(),
+            isActive: d['isActive'] ?? true,
+            requirements: Map<String, dynamic>.from((d['requirements'] as Map?) ?? {}),
+            icon: (d['icon'] ?? 'flag').toString(),
+            bannerImage: (d['bannerImage'] ?? '').toString(),
+            sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(),
+          );
+        }).toList();
+      }
+      notifyListeners();
     });
   }
 
@@ -283,15 +339,11 @@ class AppDataController extends ChangeNotifier {
           tag: d['tag'] ?? 'PROMO', imageUrl: d['imageUrl'] ?? '', terms: d['terms'] ?? '', validUntil: d['validUntil'] ?? '',
           actionType: d['actionType'] ?? 'none', actionLabel: d['actionLabel'] ?? '', actionTarget: d['actionTarget'] ?? '',
           sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(),
-          startAt: (d['startAt'] as Timestamp?)?.toDate(),
-          endAt: (d['endAt'] as Timestamp?)?.toDate(),
+          startAt: (d['startAt'] as Timestamp?)?.toDate(), endAt: (d['endAt'] as Timestamp?)?.toDate(),
           isActive: d['isActive'] ?? true, createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
         );
       }).toList()
-        ..sort((a, b) {
-          final cmp = a.sortOrder.compareTo(b.sortOrder);
-          return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
-        });
+        ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : b.createdAt.compareTo(a.createdAt));
       notifyListeners();
     });
   }
@@ -304,15 +356,13 @@ class AppDataController extends ChangeNotifier {
   }) async {
     final payload = {
       'title': title, 'subtitle': subtitle, 'description': description, 'tag': tag,
-      'imageUrl': imageUrl, 'terms': terms, 'validUntil': validUntil,
-      'actionType': actionType, 'actionLabel': actionLabel, 'actionTarget': actionTarget,
-      'sortOrder': sortOrder,
+      'imageUrl': imageUrl, 'terms': terms, 'validUntil': validUntil, 'actionType': actionType,
+      'actionLabel': actionLabel, 'actionTarget': actionTarget, 'sortOrder': sortOrder,
       'startAt': startAt != null ? Timestamp.fromDate(startAt) : null,
-      'endAt': endAt != null ? Timestamp.fromDate(endAt) : null,
-      'isActive': isActive,
+      'endAt': endAt != null ? Timestamp.fromDate(endAt) : null, 'isActive': isActive,
     };
-    if (id != null && id.isNotEmpty) { await _db.collection('promos').doc(id).update(payload); }
-    else { await _db.collection('promos').add({...payload, 'createdAt': FieldValue.serverTimestamp()}); }
+    if (id != null && id.isNotEmpty) await _db.collection('promos').doc(id).update(payload);
+    else await _db.collection('promos').add({...payload, 'createdAt': FieldValue.serverTimestamp()});
   }
 
   Future<void> togglePromoActive(PromoBannerItem p) async => await _db.collection('promos').doc(p.id).update({'isActive': !p.isActive});
@@ -355,15 +405,10 @@ class AppDataController extends ChangeNotifier {
       allCustomers = snap.docs.map((doc) {
         final d = doc.data();
         return MemberUser(
-          id: doc.id,
-          name: d['name'] ?? 'Member 2S',
-          phone: (d['phone'] ?? doc.id).toString(),
-          email: d['email'] ?? '',
-          photoUrl: d['photoUrl'] ?? '',
-          isEmailVerified: d['isEmailVerified'] ?? false,
-          isWaVerified: d['isWaVerified'] ?? false,
-          points: (d['points'] ?? 0) as int,
-          referralCode: d['referralCode'] ?? '2S-${doc.id}',
+          id: doc.id, name: d['name'] ?? 'Member 2S', phone: (d['phone'] ?? doc.id).toString(),
+          email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false,
+          isWaVerified: d['isWaVerified'] ?? false, points: (d['points'] ?? 0) as int,
+          gameCoins: (d['gameCoins'] ?? 100) as int, referralCode: d['referralCode'] ?? '2S-${doc.id}',
         );
       }).toList();
       notifyListeners();
@@ -376,41 +421,30 @@ class AppDataController extends ChangeNotifier {
       cashLedgers = snap.docs.map((doc) {
         final d = doc.data();
         return CashLedgerItem(
-          id: doc.id,
-          title: (d['title'] ?? '-').toString(),
-          type: (d['type'] ?? 'OUT').toString(),
-          amount: ((d['amount'] ?? 0) as num).toInt(),
-          category: (d['category'] ?? 'Lainnya').toString(),
-          note: (d['note'] ?? '').toString(),
-          createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+          id: doc.id, title: (d['title'] ?? '-').toString(), type: (d['type'] ?? 'OUT').toString(),
+          amount: ((d['amount'] ?? 0) as num).toInt(), category: (d['category'] ?? 'Lainnya').toString(),
+          note: (d['note'] ?? '').toString(), createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
         );
       }).toList();
       notifyListeners();
     });
   }
 
-  Future<void> addCashLedger({
-    required String title,
-    required String type,
-    required int amount,
-    required String category,
-    String note = '',
-    DateTime? createdAt,
-  }) async {
-    final dt = createdAt ?? DateTime.now();
+  Future<void> addCashLedger({required String title, required String type, required int amount, required String category, String note = '', DateTime? createdAt}) async {
     await _db.collection('cash_ledgers').add({
-      'title': title.trim(),
-      'type': type,
-      'amount': amount,
-      'category': category.trim(),
-      'note': note.trim(),
-      'createdBy': currentUser?.name ?? 'Admin',
-      'createdAt': Timestamp.fromDate(dt),
+      'title': title.trim(), 'type': type, 'amount': amount, 'category': category.trim(),
+      'note': note.trim(), 'createdBy': currentUser?.name ?? 'Admin',
+      'createdAt': Timestamp.fromDate(createdAt ?? DateTime.now()),
     });
   }
 
-  Future<void> deleteCashLedger(String id) async {
-    await _db.collection('cash_ledgers').doc(id).delete();
+  Future<void> deleteCashLedger(String id) async => await _db.collection('cash_ledgers').doc(id).delete();
+
+  Future<void> _saveSessionToken(String? token) async {
+    _sessionToken = token;
+    final prefs = await SharedPreferences.getInstance();
+    if (token != null && token.isNotEmpty) await prefs.setString('2s_session_token', token);
+    else await prefs.remove('2s_session_token');
   }
 
   Future<String?> loginWithPassword(String rawInput, String password, {bool rememberMe = true}) async {
@@ -424,8 +458,11 @@ class AppDataController extends ChangeNotifier {
     final data = doc.data()!, storedHash = (data['passwordHash'] ?? '').toString();
     if (storedHash.isEmpty) return 'PASSWORD_NOT_SET';
     if (storedHash != _hashPassword(phone, password)) return 'Password salah!';
+    final sessRes = await LoyaltyApiService.postAction('issue_session_password', body: {'phone': phone, 'password': password});
+    if (sessRes['ok'] == true) await _saveSessionToken(sessRes['sessionToken']?.toString());
     final prefs = await SharedPreferences.getInstance();
-    if (rememberMe) { await prefs.setString('2s_logged_phone', phone); } else { await prefs.remove('2s_logged_phone'); }
+    if (rememberMe) await prefs.setString('2s_logged_phone', phone);
+    else await prefs.remove('2s_logged_phone');
     await _applyLoggedInUser(phone, data);
     return null;
   }
@@ -439,8 +476,14 @@ class AppDataController extends ChangeNotifier {
       if (!cred.user!.emailVerified) { await cred.user!.sendEmailVerification(); return 'Email belum diverifikasi. Link baru dikirim ke Inbox/Spam.'; }
       final q = await _db.collection('users').where('email', isEqualTo: email).limit(1).get();
       if (q.docs.isEmpty) return 'Email belum tertaut ke nomor WA. Masuk pakai No. WA dulu.';
+      final idToken = await cred.user!.getIdToken();
+      if (idToken != null) {
+        final sessRes = await LoyaltyApiService.postAction('issue_session_firebase', body: {'firebaseIdToken': idToken});
+        if (sessRes['ok'] == true) await _saveSessionToken(sessRes['sessionToken']?.toString());
+      }
       final userDoc = q.docs.first, prefs = await SharedPreferences.getInstance();
-      if (rememberMe) { await prefs.setString('2s_logged_phone', userDoc.id); } else { await prefs.remove('2s_logged_phone'); }
+      if (rememberMe) await prefs.setString('2s_logged_phone', userDoc.id);
+      else await prefs.remove('2s_logged_phone');
       await _applyLoggedInUser(userDoc.id, userDoc.data());
       return null;
     } on FirebaseAuthException catch (e) { return 'Gagal login: ${e.message}'; } catch (e) { return 'Error: $e'; }
@@ -454,10 +497,15 @@ class AppDataController extends ChangeNotifier {
       if (account == null) return GoogleAuthResult(error: 'Login Google dibatalkan.');
       final idToken = account.authentication.idToken;
       if (idToken == null) return GoogleAuthResult(error: 'Token Google kosong. Cek Web Client ID & SHA-1.');
-      await FirebaseAuth.instance.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
+      final cred = await FirebaseAuth.instance.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
       final email = account.email.trim().toLowerCase();
       final q = await _db.collection('users').where('email', isEqualTo: email).limit(1).get();
       if (q.docs.isNotEmpty) {
+        final fbToken = await cred.user?.getIdToken();
+        if (fbToken != null) {
+          final sessRes = await LoyaltyApiService.postAction('issue_session_firebase', body: {'firebaseIdToken': fbToken});
+          if (sessRes['ok'] == true) await _saveSessionToken(sessRes['sessionToken']?.toString());
+        }
         final userDoc = q.docs.first, prefs = await SharedPreferences.getInstance();
         await prefs.setString('2s_logged_phone', userDoc.id);
         await _applyLoggedInUser(userDoc.id, userDoc.data());
@@ -473,38 +521,61 @@ class AppDataController extends ChangeNotifier {
 
   Future<String?> verifyEmailWithGoogle() async {
     if (currentUser == null) return 'Silakan login terlebih dahulu.';
-    if (AppConfig.googleWebClientId.contains('ISI_WEB_CLIENT_ID')) {
-      return 'googleWebClientId di app_config.dart belum diisi!';
-    }
+    if (AppConfig.googleWebClientId.contains('ISI_WEB_CLIENT_ID')) return 'googleWebClientId di app_config.dart belum diisi!';
     try {
-      if (!_googleReady) {
-        await GoogleSignIn.instance.initialize(serverClientId: AppConfig.googleWebClientId);
-        _googleReady = true;
-      }
+      if (!_googleReady) { await GoogleSignIn.instance.initialize(serverClientId: AppConfig.googleWebClientId); _googleReady = true; }
       final GoogleSignInAccount? account = await GoogleSignIn.instance.authenticate();
       if (account == null) return 'Verifikasi Google dibatalkan.';
-
       final idToken = account.authentication.idToken;
-      if (idToken != null) {
-        try {
-          await FirebaseAuth.instance.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
-        } catch (_) {}
-      }
-
-      final email = account.email.trim().toLowerCase();
-      final q = await _db.collection('users').where('email', isEqualTo: email).limit(1).get();
-      if (q.docs.isNotEmpty && q.docs.first.id != currentUser!.id) {
-        return 'Email $email sudah digunakan oleh akun member lain.';
-      }
-
-      await markEmailVerifiedInDb(email);
-      return null;
+      if (idToken == null) return 'Token Google kosong.';
+      await FirebaseAuth.instance.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
+      final fbUser = FirebaseAuth.instance.currentUser;
+      await fbUser?.reload();
+      if (fbUser == null || !fbUser.emailVerified) return 'Status emailVerified di Firebase belum valid.';
+      return await claimMissionV2('perm_verify_email');
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) return 'Verifikasi Google dibatalkan.';
       return 'Gagal menghubungkan Google: ${e.description ?? e.code.name}';
+    } catch (e) { return 'Error verifikasi Google: $e'; }
+  }
+
+  Future<String> sendFirebaseEmailVerification(String email, String password) async {
+    try {
+      final cleanEmail = email.trim().toLowerCase();
+      UserCredential cred;
+      try {
+        cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(email: cleanEmail, password: password);
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'email-already-in-use') {
+          cred = await FirebaseAuth.instance.signInWithEmailAndPassword(email: cleanEmail, password: password);
+        } else {
+          return e.message ?? 'Gagal mendaftarkan email.';
+        }
+      }
+      if (cred.user != null && !cred.user!.emailVerified) {
+        await cred.user!.sendEmailVerification();
+        return 'OK';
+      }
+      if (cred.user?.emailVerified == true) {
+        final err = await claimMissionV2('perm_verify_email');
+        return err ?? 'VERIFIED';
+      }
+      return 'Gagal mengirim verifikasi.';
     } catch (e) {
-      return 'Error verifikasi Google: $e';
+      return 'Error: $e';
     }
+  }
+
+  Future<bool> checkEmailVerificationStatus() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return false;
+    await user.reload();
+    final refreshed = FirebaseAuth.instance.currentUser;
+    if (refreshed != null && refreshed.emailVerified) {
+      final err = await claimMissionV2('perm_verify_email');
+      return err == null || err.contains('sudah pernah diklaim');
+    }
+    return false;
   }
 
   Future<OtpStartResult> startReverseOtp({required String mode, required String rawPhone, String name = '', String password = '', String refCode = '', String claimInvoice = '', String claimCode = '', required void Function(String wrongPhone) onMismatch, required void Function(String? error) onCompleted}) async {
@@ -578,9 +649,11 @@ class AppDataController extends ChangeNotifier {
       }
       final suffix = phone.length >= 4 ? phone.substring(phone.length - 4) : phone;
       if (!doc.exists) {
-        await userRef.set({'name': finalName, 'phone': phone, 'photoUrl': '', 'passwordHash': passHash, 'isWaVerified': true, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': bonusTransferPts, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'lastCheckInDate': null, 'lastSpinDate': null, 'claimedMissionDate': '', 'claimedDailyMissions': [], 'createdAt': FieldValue.serverTimestamp()});
-        await userRef.collection('point_histories').add({'title': 'Klaim Nota & Aktivasi Akun 2S', 'amount': bonusTransferPts, 'date': FieldValue.serverTimestamp()});
+        await userRef.set({'name': finalName, 'phone': phone, 'photoUrl': '', 'passwordHash': passHash, 'isWaVerified': true, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': bonusTransferPts, 'gameCoins': 100, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdAt': FieldValue.serverTimestamp()});
+        await userRef.collection('pointTransactions').doc('claim_nota_$phone').set({'transactionId': 'claim_nota_$phone', 'userId': phone, 'type': 'credit', 'source': 'admin_adjustment', 'referenceId': claimServiceDocId ?? phone, 'description': 'Klaim Nota & Aktivasi Akun 2S', 'points': bonusTransferPts, 'balanceAfter': bonusTransferPts, 'status': 'completed', 'idempotencyKey': 'claim_nota_$phone', 'createdAt': FieldValue.serverTimestamp()});
       } else { await userRef.update({'passwordHash': passHash, 'isWaVerified': true}); }
+      final sessRes = await LoyaltyApiService.postAction('issue_session_password', body: {'phone': phone, 'password': password});
+      if (sessRes['ok'] == true) await _saveSessionToken(sessRes['sessionToken']?.toString());
       final fresh = await userRef.get(), prefs = await SharedPreferences.getInstance();
       await prefs.setString('2s_logged_phone', phone);
       await _applyLoggedInUser(phone, fresh.data()!);
@@ -594,10 +667,10 @@ class AppDataController extends ChangeNotifier {
       int startPts = 150; String validReferrerCode = '';
       if (refCode.isNotEmpty) {
         final refSnap = await _db.collection('users').where('referralCode', isEqualTo: refCode).limit(1).get();
-        if (refSnap.docs.isNotEmpty) {
+        if (refSnap.docs.isNotEmpty && refSnap.docs.first.id != phone) {
           validReferrerCode = refCode; startPts += 50;
-          await refSnap.docs.first.reference.update({'points': FieldValue.increment(100)});
-          await refSnap.docs.first.reference.collection('point_histories').add({'title': 'Komisi Affiliate ($name)', 'amount': 100, 'date': FieldValue.serverTimestamp()});
+          await _db.collection('referralRecords').doc(phone).set({'referredUserId': phone, 'referrerUserId': refSnap.docs.first.id, 'referralCode': refCode, 'createdAt': FieldValue.serverTimestamp()});
+          await userRef.collection('missionClaims').doc('perm_use_referral_permanent').set({'claimId': 'perm_use_referral_permanent', 'missionId': 'perm_use_referral', 'periodKey': 'permanent', 'rewardAmount': 50, 'claimedAt': FieldValue.serverTimestamp()});
         }
       }
       final hasGoogle = pendingGoogleEmail != null && pendingGoogleEmail!.isNotEmpty;
@@ -605,13 +678,16 @@ class AppDataController extends ChangeNotifier {
       await userRef.set({
         'name': name, 'phone': phone, 'photoUrl': pendingRegisterPhotoUrl ?? (doc.data()?['photoUrl'] ?? ''), 'passwordHash': passHash, 'isWaVerified': true,
         'email': hasGoogle ? pendingGoogleEmail : (doc.data()?['email'] ?? ''), 'isEmailVerified': hasGoogle ? true : (doc.data()?['isEmailVerified'] ?? false),
-        'emailMissionClaimed': doc.data()?['emailMissionClaimed'] ?? false, 'points': doc.exists ? (doc.data()?['points'] ?? startPts) : startPts,
+        'emailMissionClaimed': hasGoogle, 'points': doc.exists ? (doc.data()?['points'] ?? startPts) : startPts, 'gameCoins': doc.data()?['gameCoins'] ?? 100,
         'referralCode': doc.data()?['referralCode'] ?? '2S-$suffix', 'referredBy': validReferrerCode, 'checkInStreak': doc.data()?['checkInStreak'] ?? 0,
-        'lastCheckInDate': doc.data()?['lastCheckInDate'], 'lastSpinDate': doc.data()?['lastSpinDate'], 'claimedMissionDate': doc.data()?['claimedMissionDate'] ?? '',
-        'claimedDailyMissions': doc.data()?['claimedDailyMissions'] ?? [], 'createdAt': doc.data()?['createdAt'] ?? FieldValue.serverTimestamp(),
+        'createdAt': doc.data()?['createdAt'] ?? FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
-      if (!doc.exists) await userRef.collection('point_histories').add({'title': hasGoogle ? 'Bonus Daftar + Google Terverifikasi' : 'Bonus Member Baru 2S', 'amount': startPts, 'date': FieldValue.serverTimestamp()});
+      if (!doc.exists) {
+        await userRef.collection('pointTransactions').doc('reg_$phone').set({'transactionId': 'reg_$phone', 'userId': phone, 'type': 'credit', 'source': validReferrerCode.isNotEmpty ? 'referral' : 'admin_adjustment', 'referenceId': phone, 'description': hasGoogle ? 'Bonus Daftar + Google Terverifikasi' : 'Bonus Member Baru 2S', 'points': startPts, 'balanceAfter': startPts, 'status': 'completed', 'idempotencyKey': 'reg_$phone', 'createdAt': FieldValue.serverTimestamp()});
+      }
       pendingGoogleEmail = null; pendingGoogleName = null; pendingRegisterPhotoUrl = null;
+      final sessRes = await LoyaltyApiService.postAction('issue_session_password', body: {'phone': phone, 'password': password});
+      if (sessRes['ok'] == true) await _saveSessionToken(sessRes['sessionToken']?.toString());
       final fresh = await userRef.get(), prefs = await SharedPreferences.getInstance();
       await prefs.setString('2s_logged_phone', phone);
       await _applyLoggedInUser(phone, fresh.data()!);
@@ -635,18 +711,90 @@ class AppDataController extends ChangeNotifier {
     return null;
   }
 
-  // AUTO-SET ISADMINMODE JIKA NOMOR ADMIN LOGIN
-  Future<void> _applyLoggedInUser(String phone, Map<String, dynamic> d) async {
-    final savedDate = (d['claimedMissionDate'] ?? '').toString();
-    final List<String> dailyList = savedDate == todayKey ? List<String>.from(d['claimedDailyMissions'] ?? []) : <String>[];
-    currentUser = MemberUser(id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, emailMissionClaimed: d['emailMissionClaimed'] ?? false, points: (d['points'] ?? 150) as int, referralCode: d['referralCode'] ?? '2S-$phone', checkInStreak: (d['checkInStreak'] ?? 0) as int, lastCheckInDate: (d['lastCheckInDate'] as Timestamp?)?.toDate(), lastSpinDate: (d['lastSpinDate'] as Timestamp?)?.toDate(), claimedMissionDate: todayKey, claimedDailyMissions: dailyList);
+  MemberUser _mapMemberUser(String phone, Map<String, dynamic> d) => MemberUser(
+        id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '',
+        isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, emailMissionClaimed: d['emailMissionClaimed'] ?? false,
+        points: ((d['points'] ?? 150) as num).toInt(), gameCoins: ((d['gameCoins'] ?? 100) as num).toInt(),
+        referralCode: d['referralCode'] ?? '2S-$phone', checkInStreak: ((d['checkInStreak'] ?? 0) as num).toInt(),
+        totalCheckIns: ((d['totalCheckIns'] ?? 0) as num).toInt(), birthDate: (d['birthDate'] ?? '').toString(),
+        city: (d['city'] ?? d['address'] ?? '').toString(), gender: (d['gender'] ?? '').toString(),
+        profileCompleted: d['profileCompleted'] ?? false, referredBy: (d['referredBy'] ?? '').toString(),
+        firstReferralRewarded: d['firstReferralRewarded'] ?? false, lastCheckInDateKey: (d['lastCheckInDateKey'] ?? '').toString(),
+        lastSpinDateKey: (d['lastSpinDateKey'] ?? '').toString(), extraGameStoreDiscount: ((d['extraGameStoreDiscount'] ?? 0) as num).toInt(),
+        lastCheckInDate: (d['lastCheckInDate'] as Timestamp?)?.toDate(), lastSpinDate: (d['lastSpinDate'] as Timestamp?)?.toDate(),
+      );
 
-    await _loadUserHistories(); await _loadLeaderboard(); _listenServices(); _listenStoreOrders();
-    if (isAdminMode) {
-      _listenAllCustomers();
-      _listenCashLedgers();
-    }
+  Future<void> _applyLoggedInUser(String phone, Map<String, dynamic> d) async {
+    currentUser = _mapMemberUser(phone, d);
+    extraStoreDiscount = currentUser!.extraGameStoreDiscount;
+    _listenUserLoyaltyStreams(phone, currentUser!.referralCode);
+    await _loadLeaderboard();
+    _listenServices();
+    _listenStoreOrders();
+    if (isAdminMode) { _listenAllCustomers(); _listenCashLedgers(); }
     notifyListeners();
+  }
+
+  void _listenUserLoyaltyStreams(String phone, String refCode) {
+    _userDocSub?.cancel();
+    _userDocSub = _db.collection('users').doc(phone).snapshots().listen((snap) {
+      if (snap.exists && snap.data() != null) {
+        currentUser = _mapMemberUser(phone, snap.data()!);
+        extraStoreDiscount = currentUser!.extraGameStoreDiscount;
+        notifyListeners();
+      }
+    });
+
+    _checkInsSub?.cancel();
+    _checkInsSub = _db.collection('users').doc(phone).collection('checkIns').snapshots().listen((snap) {
+      final map = <String, CheckInRecord>{};
+      for (final doc in snap.docs) {
+        final d = doc.data();
+        final dateKey = (d['dateKey'] ?? doc.id).toString();
+        map[dateKey] = CheckInRecord(
+          dateKey: dateKey, weekKey: (d['weekKey'] ?? '').toString(),
+          dayOfWeek: ((d['dayOfWeek'] ?? 1) as num).toInt(), points: ((d['points'] ?? 0) as num).toInt(),
+          isPerfectWeekSoFar: d['isPerfectWeekSoFar'] ?? true, isStreakBroken: d['isStreakBroken'] ?? false,
+          createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+        );
+      }
+      checkInRecords = map;
+      notifyListeners();
+    });
+
+    _missionClaimSub?.cancel();
+    _missionClaimSub = _db.collection('users').doc(phone).collection('missionClaims').snapshots().listen((snap) {
+      final map = <String, DateTime>{};
+      for (final doc in snap.docs) {
+        final d = doc.data();
+        map[(d['claimId'] ?? doc.id).toString()] = (d['claimedAt'] as Timestamp?)?.toDate() ?? DateTime.now();
+      }
+      missionClaims = map;
+      notifyListeners();
+    });
+
+    _pointTxSub?.cancel();
+    _pointTxSub = _db.collection('users').doc(phone).collection('pointTransactions').orderBy('createdAt', descending: true).limit(100).snapshots().listen((snap) {
+      pointTransactions = snap.docs.map((doc) {
+        final d = doc.data();
+        return PointTransaction(
+          transactionId: (d['transactionId'] ?? doc.id).toString(), userId: (d['userId'] ?? phone).toString(),
+          type: (d['type'] ?? 'credit').toString(), source: (d['source'] ?? 'other').toString(),
+          referenceId: (d['referenceId'] ?? '').toString(), description: (d['description'] ?? 'Poin').toString(),
+          points: ((d['points'] ?? 0) as num).toInt(), balanceAfter: (d['balanceAfter'] as num?)?.toInt(),
+          createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+          status: (d['status'] ?? 'completed').toString(), idempotencyKey: (d['idempotencyKey'] ?? doc.id).toString(),
+        );
+      }).toList();
+      pointHistories = pointTransactions.map((t) => PointHistory(t.description, t.points, t.createdAt, source: t.source, balanceAfter: t.balanceAfter)).toList();
+      notifyListeners();
+    });
+
+    _refFriendSub?.cancel();
+    _refFriendSub = _db.collection('users').where('referredBy', isEqualTo: refCode).where('isWaVerified', isEqualTo: true).limit(1).snapshots().listen((snap) {
+      _hasVerifiedReferralFriend = snap.docs.any((d) => d.id != phone);
+      notifyListeners();
+    });
   }
 
   Future<void> updateProfilePhoto(String url) async {
@@ -656,23 +804,41 @@ class AppDataController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<String?> updateMemberProfile({required String name, required String birthDate, required String city, String gender = ''}) async {
+    if (currentUser == null) return 'Silakan login terlebih dahulu.';
+    final res = await LoyaltyApiService.postAction('update_profile', sessionToken: _sessionToken, body: {'name': name, 'birthDate': birthDate, 'city': city, 'gender': gender, 'firebaseIdToken': await _tryFbToken()});
+    if (res['ok'] != true) return res['error']?.toString() ?? 'Gagal update profil.';
+    currentUser!.name = name.trim();
+    currentUser!.birthDate = birthDate.trim();
+    currentUser!.city = city.trim();
+    currentUser!.gender = gender.trim();
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> _tryFbToken({bool forceRefresh = false}) async {
+    try { return await FirebaseAuth.instance.currentUser?.getIdToken(forceRefresh); } catch (_) { return null; }
+  }
+
   Future<MemberUser?> lookupMemberByPhone(String rawInput) async {
     var clean = rawInput.trim();
     if (clean.startsWith('2SMEMBER|')) clean = clean.replaceFirst('2SMEMBER|', '');
     final isTemp = clean.toUpperCase().startsWith('TEMP-'), phone = isTemp ? clean.toUpperCase() : normalizePhone(clean);
     if (!isTemp && phone.length < 9) return null;
     final doc = await _db.collection('users').doc(phone).get();
-    if (!doc.exists) return null;
-    final d = doc.data()!;
-    return MemberUser(id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, points: (d['points'] ?? 0) as int, referralCode: d['referralCode'] ?? '2S-$phone');
+    return doc.exists ? _mapMemberUser(phone, doc.data()!) : null;
   }
 
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('2s_logged_phone');
+    await _saveSessionToken(null);
     try { await FirebaseAuth.instance.signOut(); if (_googleReady) await GoogleSignIn.instance.signOut(); } catch (_) {}
-    await _srvSub?.cancel(); await _ordSub?.cancel(); await _custSub?.cancel(); await _ledgerSub?.cancel();
-    currentUser = null; services = []; storeOrders = []; pointHistories = []; allCustomers = []; cashLedgers = [];
+    for (final sub in [_srvSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub]) {
+      await sub?.cancel();
+    }
+    currentUser = null; services = []; storeOrders = []; pointHistories = []; pointTransactions = [];
+    allCustomers = []; cashLedgers = []; checkInRecords = {}; missionClaims = {}; _hasVerifiedReferralFriend = false;
     notifyListeners();
   }
 
@@ -681,11 +847,8 @@ class AppDataController extends ChangeNotifier {
     _srvSub = _db.collection('services').orderBy('createdAt', descending: true).snapshots().listen((snap) {
       services = snap.docs.map((doc) {
         final d = doc.data();
-        final rawW = (d['warrantyItems'] as List?) ?? [];
-        final wItems = rawW.map((e) => WarrantyPartItem(componentName: e['componentName'] ?? '-', durationDays: (e['durationDays'] ?? 0) as int, terms: e['terms'] ?? 'Berlaku untuk kerusakan atau komponen yang sama.')).toList();
-        final rawH = (d['statusHistory'] as List?) ?? [];
-        final hItems = rawH.map((e) => ServiceStatusStep(title: e['title'] ?? '-', timestamp: (e['timestamp'] as Timestamp?)?.toDate(), note: e['note'] ?? '', isDone: e['isDone'] ?? false, isActive: e['isActive'] ?? false)).toList();
-
+        final wItems = ((d['warrantyItems'] as List?) ?? []).map((e) => WarrantyPartItem(componentName: e['componentName'] ?? '-', durationDays: (e['durationDays'] ?? 0) as int, terms: e['terms'] ?? 'Berlaku untuk kerusakan atau komponen yang sama.')).toList();
+        final hItems = ((d['statusHistory'] as List?) ?? []).map((e) => ServiceStatusStep(title: e['title'] ?? '-', timestamp: (e['timestamp'] as Timestamp?)?.toDate(), note: e['note'] ?? '', isDone: e['isDone'] ?? false, isActive: e['isActive'] ?? false)).toList();
         return ServiceOrder(
           id: doc.id, invoiceNo: d['invoiceNo'] ?? '-', customerPhone: d['customerPhone'] ?? '', customerName: d['customerName'] ?? '',
           brand: d['brand'] ?? '', deviceType: d['deviceType'] ?? '', deviceName: d['deviceName'] ?? '-', complaint: d['complaint'] ?? '-', replacedPart: d['replacedPart'] ?? '-',
@@ -698,6 +861,7 @@ class AppDataController extends ChangeNotifier {
           warrantyItems: wItems, statusHistory: hItems, status: normalizeStage((d['status'] ?? 'Diterima').toString()), totalCost: (d['totalCost'] ?? 0) as int,
           createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(), warrantyDays: (d['warrantyDays'] ?? 30) as int,
           warrantyClaimed: d['warrantyClaimed'] ?? false, pointsAwarded: d['pointsAwarded'] ?? false,
+          awardedPointsAmount: ((d['awardedPointsAmount'] ?? 0) as num).toInt(), pointsReversed: d['pointsReversed'] ?? false,
         );
       }).toList();
       notifyListeners();
@@ -715,89 +879,122 @@ class AppDataController extends ChangeNotifier {
     });
   }
 
-  Future<void> _loadUserHistories() async {
-    if (currentUser == null) return;
-    final snap = await _db.collection('users').doc(currentUser!.id).collection('point_histories').orderBy('date', descending: true).limit(20).get();
-    pointHistories = snap.docs.map((doc) { final d = doc.data(); return PointHistory(d['title'] ?? 'Poin', (d['amount'] ?? 0) as int, (d['date'] as Timestamp?)?.toDate() ?? DateTime.now()); }).toList();
-  }
-
   Future<void> _loadLeaderboard() async {
     final snap = await _db.collection('users').orderBy('points', descending: true).limit(10).get();
-    leaderboard = snap.docs.map((doc) { final d = doc.data(), pts = (d['points'] ?? 0) as int; return {'name': d['name'] ?? 'Member', 'points': pts, 'tier': pts >= 2000 ? 'Platinum' : (pts >= 1000 ? 'Gold' : (pts >= 400 ? 'Silver' : 'Bronze'))}; }).toList();
+    leaderboard = snap.docs.map((doc) { final d = doc.data(), pts = ((d['points'] ?? 0) as num).toInt(); return {'name': d['name'] ?? 'Member', 'points': pts, 'tier': pts >= 2000 ? 'Platinum' : (pts >= 1000 ? 'Gold' : (pts >= 400 ? 'Silver' : 'Bronze'))}; }).toList();
   }
 
-  Future<bool> checkEmailVerificationStatus() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return false;
-    await user.reload();
-    final refreshed = FirebaseAuth.instance.currentUser;
-    if (refreshed != null && refreshed.emailVerified) { await markEmailVerifiedInDb((refreshed.email ?? '').toLowerCase()); return true; }
-    return false;
+  // CHECK-IN, MISI, & GAME POINT (TERPISAH)
+  CheckInDayEvaluation getCurrentWeekEvaluation() => LoyaltyEngine.evaluateCheckIn(serverTimeUtc: currentServerUtc, recordsByDateKey: checkInRecords, config: checkInConfig);
+
+  bool canCheckInToday() => currentUser != null && getCurrentWeekEvaluation().canCheckInToday;
+  bool canSpinFreeToday() => currentUser != null && currentUser!.lastSpinDateKey != currentWitaDateKey;
+
+  Future<({bool ok, int reward, String message})> performDailyCheckInV2() async {
+    if (currentUser == null) return (ok: false, reward: 0, message: 'Silakan login terlebih dahulu.');
+    await syncServerTime();
+    final res = await LoyaltyApiService.postAction('check_in', sessionToken: _sessionToken, body: {'firebaseIdToken': await _tryFbToken()});
+    if (res['ok'] != true) return (ok: false, reward: 0, message: res['error']?.toString() ?? 'Check-in gagal.');
+    return (ok: true, reward: ((res['reward'] ?? 0) as num).toInt(), message: 'Check-in berhasil! +${res['reward']} Member Poin');
   }
 
-  Future<void> markEmailVerifiedInDb(String email) async {
-    if (currentUser == null) return;
-    currentUser!.email = email.toLowerCase();
-    currentUser!.isEmailVerified = true;
-    await _db.collection('users').doc(currentUser!.id).update({'email': email.toLowerCase(), 'isEmailVerified': true});
-    if (!currentUser!.emailMissionClaimed) {
-      await claimMission('m_email', 50, 'Verifikasi Akun Gmail');
-    } else {
-      notifyListeners();
-    }
+  Future<int> performDailyCheckIn() async => (await performDailyCheckInV2()).reward;
+
+  Future<void> markAppSharedToday() async {
+    _sharedAppTodayKey = currentWitaDateKey;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('2s_shared_app_date', _sharedAppTodayKey);
+    notifyListeners();
   }
 
-  bool canCheckInToday() => currentUser != null && !_isSameDay(currentUser!.lastCheckInDate);
-  bool canSpinFreeToday() => currentUser != null && !_isSameDay(currentUser!.lastSpinDate);
-  bool isMissionClaimed(String id) => currentUser != null && (id == 'm_email' ? currentUser!.emailMissionClaimed : (currentUser!.claimedMissionDate == todayKey && currentUser!.claimedDailyMissions.contains(id)));
-  bool isMissionCompleted(String id) => currentUser != null && (id == 'm_email' ? currentUser!.isEmailVerified : (id == 'm_checkin' ? !canCheckInToday() : (id == 'm_spin' ? !canSpinFreeToday() : false)));
-
-  Future<void> claimMission(String id, int reward, String title) async {
-    if (currentUser == null) return;
-    if (id == 'm_email') {
-      if (currentUser!.emailMissionClaimed) return;
-      currentUser!.emailMissionClaimed = true;
-      await _db.collection('users').doc(currentUser!.id).update({'emailMissionClaimed': true});
-    } else {
-      if (isMissionClaimed(id) || !isMissionCompleted(id)) return;
-      currentUser!.claimedDailyMissions = currentUser!.claimedMissionDate != todayKey ? [id] : [...currentUser!.claimedDailyMissions, id];
-      currentUser!.claimedMissionDate = todayKey;
-      await _db.collection('users').doc(currentUser!.id).update({'claimedMissionDate': todayKey, 'claimedDailyMissions': currentUser!.claimedDailyMissions});
-    }
-    await addPoints(reward, 'Klaim Misi: $title');
+  void markLocalEventCompleted(String missionId) {
+    _completedLocalEventIds.add(missionId);
+    notifyListeners();
   }
 
-  Future<int> performDailyCheckIn() async {
-    if (currentUser == null || !canCheckInToday()) return 0;
-    currentUser!.checkInStreak = (currentUser!.checkInStreak % 7) + 1; currentUser!.lastCheckInDate = DateTime.now();
-    final reward = 15 + (currentUser!.checkInStreak * 5);
-    await _db.collection('users').doc(currentUser!.id).update({'checkInStreak': currentUser!.checkInStreak, 'lastCheckInDate': Timestamp.fromDate(currentUser!.lastCheckInDate!)});
-    await addPoints(reward, 'Check-in Hari ke-${currentUser!.checkInStreak}');
-    return reward;
+  List<MissionViewItem> buildMissionViewItems() {
+    final u = currentUser;
+    final list = missionConfigs.isEmpty ? LoyaltyEngine.defaultMissionConfigs() : missionConfigs;
+    final srvNow = currentServerUtc;
+    final todayWita = currentWitaDateKey;
+
+    return list.where((m) => m.isWithinSchedule(srvNow)).map((m) {
+      final periodKey = LoyaltyEngine.missionPeriodKey(m, srvNow);
+      final claimId = '${m.missionId}_$periodKey';
+      final claimedAt = missionClaims[claimId];
+      if (claimedAt != null) {
+        return MissionViewItem(config: m, status: MissionStatus.rewardDiterima, progressCurrent: 1, progressTarget: 1, periodKey: periodKey, claimedAt: claimedAt, instruction: 'Reward telah diterima');
+      }
+
+      bool met = false;
+      String hint = m.description;
+      final reqType = (m.requirements['type'] ?? m.missionId).toString();
+      if (u != null) {
+        if (reqType == 'email_verified') {
+          met = u.isEmailVerified && u.email.isNotEmpty;
+          hint = 'Verifikasi Gmail via Firebase Auth di menu Profil.';
+        } else if (reqType == 'profile_complete') {
+          met = LoyaltyEngine.validateProfileCompleteness(name: u.name, phone: u.phone, isWaVerified: u.isWaVerified, birthDate: u.birthDateParsed, cityOrAddress: u.city).ok;
+          hint = 'Lengkapi Nama, Tanggal Lahir, dan Kota/Alamat di Profil.';
+        } else if (reqType == 'profile_photo') {
+          met = u.photoUrl.trim().startsWith('http');
+          hint = 'Upload foto profil pribadi terlebih dahulu.';
+        } else if (reqType == 'first_referral') {
+          met = _hasVerifiedReferralFriend || u.firstReferralRewarded;
+          hint = 'Ajak 1 teman daftar memakai kode referral kamu.';
+        } else if (reqType == 'use_referral') {
+          met = u.referredBy.isNotEmpty;
+          hint = 'Masukkan kode referral milik teman (1x per akun).';
+        } else if (reqType == 'share_app') {
+          met = _sharedAppTodayKey == todayWita;
+          hint = 'Tekan tombol Bagikan Aplikasi 2S Member hari ini.';
+        } else if (reqType == 'service_daily') {
+          met = services.any((s) => s.customerPhone == u.phone && s.paymentStatus == 'Lunas' && s.status != 'Dibatalkan' && s.isCostConfirmed && LoyaltyEngine.dateKeyForServerTime((s.completedAt ?? s.createdAt).toUtc()) == todayWita);
+          hint = 'Selesaikan transaksi service Lunas hari ini di cabang 2S.';
+        } else if (reqType == 'use_voucher') {
+          final minSpend = ((m.requirements['minSpend'] ?? 0) as num).toInt();
+          met = storeOrders.any((o) => o.customerPhone == u.phone && o.finalTotal >= minSpend && (m.resetType != 'daily' || LoyaltyEngine.dateKeyForServerTime(o.createdAt.toUtc()) == todayWita));
+          hint = 'Belanja di Store minimal ${formatRupiah(minSpend)}.';
+        } else {
+          met = _completedLocalEventIds.contains(m.missionId);
+        }
+      }
+
+      return MissionViewItem(
+        config: m,
+        status: met ? MissionStatus.selesai : MissionStatus.belumDimulai,
+        progressCurrent: met ? 1 : 0,
+        progressTarget: 1,
+        periodKey: periodKey,
+        instruction: hint,
+      );
+    }).toList();
   }
+
+  Future<String?> claimMissionV2(String missionId, {String? referralCode}) async {
+    if (currentUser == null) return 'Silakan login terlebih dahulu.';
+    final fbToken = await _tryFbToken(forceRefresh: missionId == 'perm_verify_email');
+    final res = await LoyaltyApiService.postAction('claim_mission', sessionToken: _sessionToken, body: {
+      'missionId': missionId,
+      if (referralCode != null) 'referralCode': referralCode,
+      if (fbToken != null) 'firebaseIdToken': fbToken,
+    });
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal klaim misi.');
+  }
+
+  bool isMissionClaimed(String id) => buildMissionViewItems().any((m) => m.config.missionId == id && m.isClaimed);
+  bool isMissionCompleted(String id) => buildMissionViewItems().any((m) => m.config.missionId == id && m.isClaimable);
+  Future<void> claimMission(String id, int reward, String title) async => await claimMissionV2(id);
 
   Future<String> spinWheelReward() async {
     if (currentUser == null) return '';
-    if (!canSpinFreeToday()) {
-      if (currentUser!.points < 20) return 'Poin tidak cukup (butuh 20 poin)';
-      await addPoints(-20, 'Tiket Putar Mini Game');
-    } else {
-      currentUser!.lastSpinDate = DateTime.now();
-      await _db.collection('users').doc(currentUser!.id).update({'lastSpinDate': Timestamp.fromDate(currentUser!.lastSpinDate!)});
+    final res = await LoyaltyApiService.postAction('spin_game', sessionToken: _sessionToken, body: {'firebaseIdToken': await _tryFbToken()});
+    if (res['ok'] != true) return res['error']?.toString() ?? 'Gagal memutar game.';
+    if (res['discountVoucher'] != null && ((res['discountVoucher'] as num).toInt()) > 0) {
+      extraStoreDiscount = (res['discountVoucher'] as num).toInt();
     }
-    final win = [10, 25, 50, 100, 0][Random().nextInt(5)];
-    if (win == 0) { extraStoreDiscount = 15000; notifyListeners(); return 'Menang Voucher Diskon Store Rp 15.000!'; }
-    await addPoints(win, 'Hadiah Mini Game Spin Wheel');
-    return 'Selamat! Dapat +$win Poin!';
-  }
-
-  Future<void> addPoints(int amount, String title) async {
-    if (currentUser == null) return;
-    currentUser!.points += amount;
-    pointHistories.insert(0, PointHistory(title, amount, DateTime.now()));
-    await _db.collection('users').doc(currentUser!.id).update({'points': FieldValue.increment(amount)});
-    await _db.collection('users').doc(currentUser!.id).collection('point_histories').add({'title': title, 'amount': amount, 'date': FieldValue.serverTimestamp()});
-    await _loadLeaderboard(); notifyListeners();
+    notifyListeners();
+    return res['message']?.toString() ?? 'Spin selesai!';
   }
 
   Future<ServiceOrder> addNewService({
@@ -814,8 +1011,7 @@ class AppDataController extends ChangeNotifier {
       final userRef = _db.collection('users').doc(phone);
       if (!(await userRef.get()).exists) {
         final suffix = phone.length >= 4 ? phone.substring(phone.length - 4) : phone;
-        await userRef.set({'name': finalName, 'phone': phone, 'photoUrl': '', 'passwordHash': '', 'isTempAccount': isTemp, 'isWaVerified': false, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': 150, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'lastCheckInDate': null, 'lastSpinDate': null, 'claimedMissionDate': '', 'claimedDailyMissions': [], 'createdByCashier': true, 'createdAt': FieldValue.serverTimestamp()});
-        await userRef.collection('point_histories').add({'title': 'Bonus Member Baru (Terdaftar via Nota)', 'amount': 150, 'date': FieldValue.serverTimestamp()});
+        await userRef.set({'name': finalName, 'phone': phone, 'photoUrl': '', 'passwordHash': '', 'isTempAccount': isTemp, 'isWaVerified': false, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': 150, 'gameCoins': 100, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdByCashier': true, 'createdAt': FieldValue.serverTimestamp()});
       }
     }
 
@@ -824,12 +1020,8 @@ class AppDataController extends ChangeNotifier {
     final prefix = 'SRV-$yymmdd-';
     int seq = services.where((s) => s.id.startsWith(prefix)).length + 1;
     String serviceId = '$prefix${seq.toString().padLeft(3, '0')}';
-    while ((await _db.collection('services').doc(serviceId).get()).exists) {
-      seq++;
-      serviceId = '$prefix${seq.toString().padLeft(3, '0')}';
-    }
+    while ((await _db.collection('services').doc(serviceId).get()).exists) { seq++; serviceId = '$prefix${seq.toString().padLeft(3, '0')}'; }
     final inv = 'SV$yymmdd${seq.toString().padLeft(3, '0')}';
-
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final rnd = Random(), claimCode = List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join(), finalPaid = paymentStatus == 'Lunas' ? cost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount), fullDevice = '$brand $deviceType'.trim();
     final wSerialized = warrantyItems.map((w) => {'componentName': w.componentName, 'durationDays': w.durationDays, 'terms': w.terms}).toList();
@@ -843,6 +1035,10 @@ class AppDataController extends ChangeNotifier {
       'discount': discount, 'isCostConfirmed': isCostConfirmed, 'estimatedCompletionAt': estimatedCompletionAt != null ? Timestamp.fromDate(estimatedCompletionAt) : null, 'completedAt': null,
       'warrantyItems': wSerialized, 'statusHistory': initialHistory, 'status': 'Diterima', 'totalCost': cost, 'warrantyDays': warrantyDays, 'warrantyClaimed': false, 'pointsAwarded': false, 'createdAt': Timestamp.fromDate(now),
     });
+
+    if (paymentStatus == 'Lunas' && isCostConfirmed && cost > 0) {
+      await LoyaltyApiService.postAction('award_service_points', sessionToken: _sessionToken, body: {'serviceId': serviceId, 'firebaseIdToken': await _tryFbToken()});
+    }
 
     return ServiceOrder(
       id: serviceId, invoiceNo: inv, customerPhone: phone, customerName: finalName, brand: brand.trim(), deviceType: deviceType.trim(), deviceName: fullDevice.isEmpty ? 'Handphone' : fullDevice,
@@ -868,26 +1064,24 @@ class AppDataController extends ChangeNotifier {
     if (s.status != status || updatedHist.isEmpty) {
       updatedHist.add({'title': status, 'timestamp': Timestamp.fromDate(now), 'note': techNote.trim().isNotEmpty ? techNote.trim() : 'Status diperbarui ke $status', 'isDone': status == 'Selesai' || status == 'Diambil', 'isActive': true});
     }
-    final payload = <String, dynamic>{
+    final confirmed = isCostConfirmed ?? (totalCost > 0);
+    await _db.collection('services').doc(s.id).update({
       'status': status, 'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'totalCost': totalCost, 'warrantyDays': warrantyDays,
       'paymentStatus': paymentStatus, 'paidAmount': normalizedPaid, 'beforePhotoUrl': beforePhotoUrl, 'photoUrl': beforePhotoUrl, 'afterPhotoUrl': afterPhotoUrl,
-      'sparepartCost': sparepartCost, 'sparepartSource': sparepartSource, 'sparepartNote': sparepartNote.trim(), 'techNote': techNote.trim(),
-      'statusHistory': updatedHist,
-      if (technician != null) 'technician': technician.trim(),
-      if (laborCost != null) 'laborCost': laborCost,
-      if (customerPartsCost != null) 'customerPartsCost': customerPartsCost,
-      if (discount != null) 'discount': discount,
-      if (isCostConfirmed != null) 'isCostConfirmed': isCostConfirmed else 'isCostConfirmed': totalCost > 0,
+      'sparepartCost': sparepartCost, 'sparepartSource': sparepartSource, 'sparepartNote': sparepartNote.trim(), 'techNote': techNote.trim(), 'statusHistory': updatedHist,
+      if (technician != null) 'technician': technician.trim(), if (laborCost != null) 'laborCost': laborCost,
+      if (customerPartsCost != null) 'customerPartsCost': customerPartsCost, if (discount != null) 'discount': discount,
+      'isCostConfirmed': confirmed,
       if (paymentMethod != null) 'paymentMethod': paymentStatus == 'Belum Bayar' ? '-' : paymentMethod,
       if (estimatedCompletionAt != null) 'estimatedCompletionAt': Timestamp.fromDate(estimatedCompletionAt),
       if (warrantyItems != null) 'warrantyItems': warrantyItems.map((w) => {'componentName': w.componentName, 'durationDays': w.durationDays, 'terms': w.terms}).toList(),
       if (status == 'Selesai' || status == 'Diambil') 'completedAt': Timestamp.fromDate(now),
-    };
-    await _db.collection('services').doc(s.id).update(payload);
-    if ((status == 'Selesai' || status == 'Diambil') && !s.pointsAwarded && s.customerPhone.isNotEmpty) {
-      await _db.collection('services').doc(s.id).update({'pointsAwarded': true});
-      await _db.collection('users').doc(s.customerPhone).set({'points': FieldValue.increment(50)}, SetOptions(merge: true));
-      if (s.customerPhone == currentUser?.id) { currentUser!.points += 50; pointHistories.insert(0, PointHistory('Poin Servis ${s.invoiceNo}', 50, now)); }
+    });
+
+    if (status == 'Dibatalkan' && s.pointsAwarded && !s.pointsReversed) {
+      await LoyaltyApiService.postAction('reverse_service_points', sessionToken: _sessionToken, body: {'serviceId': s.id, 'reason': 'Transaksi dibatalkan', 'firebaseIdToken': await _tryFbToken()});
+    } else if (status != 'Dibatalkan' && paymentStatus == 'Lunas' && confirmed && totalCost > 0 && !s.pointsAwarded) {
+      await LoyaltyApiService.postAction('award_service_points', sessionToken: _sessionToken, body: {'serviceId': s.id, 'firebaseIdToken': await _tryFbToken()});
     }
     notifyListeners();
   }
@@ -898,7 +1092,7 @@ class AppDataController extends ChangeNotifier {
     final userRef = _db.collection('users').doc(newPhone);
     if (!(await userRef.get()).exists) {
       final suffix = newPhone.length >= 4 ? newPhone.substring(newPhone.length - 4) : newPhone;
-      await userRef.set({'name': s.customerName.isEmpty ? 'Member 2S' : s.customerName, 'phone': newPhone, 'photoUrl': '', 'passwordHash': '', 'isWaVerified': false, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': 150, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdByCashier': true, 'createdAt': FieldValue.serverTimestamp()});
+      await userRef.set({'name': s.customerName.isEmpty ? 'Member 2S' : s.customerName, 'phone': newPhone, 'photoUrl': '', 'passwordHash': '', 'isWaVerified': false, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': 150, 'gameCoins': 100, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdByCashier': true, 'createdAt': FieldValue.serverTimestamp()});
     }
     await _db.collection('services').doc(s.id).update({'customerPhone': newPhone});
     return null;
@@ -924,25 +1118,55 @@ class AppDataController extends ChangeNotifier {
     if (voucherCode.trim().isNotEmpty && voucher == null) return 'Kode voucher tidak valid atau belum memenuhi minimal belanja.';
     if (voucher != null) total -= voucher.discountAmount;
     if (total < 0) total = 0;
+
+    final ordNo = '2S-ORD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
     int usedPts = 0;
     if (usePoints && currentUser!.points > 0) {
       usedPts = (min(total, currentUser!.points * 100) / 100).floor();
-      total -= usedPts * 100;
-      if (usedPts > 0) await addPoints(-usedPts, 'Tukar Poin Beli ${p.name}');
+      if (usedPts > 0) {
+        final spendRes = await LoyaltyApiService.postAction('spend_points', sessionToken: _sessionToken, body: {'pointsToSpend': usedPts, 'referenceId': ordNo, 'description': 'Tukar Poin Beli ${p.name}', 'firebaseIdToken': await _tryFbToken()});
+        if (spendRes['ok'] != true) return spendRes['error']?.toString() ?? 'Gagal tukar poin.';
+        total -= usedPts * 100;
+      }
     }
-    final ordNo = '2S-ORD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+
     await _db.collection('store_orders').add({'orderNo': ordNo, 'customerPhone': currentUser!.phone, 'customerName': currentUser!.name, 'productId': p.id, 'productName': p.name, 'finalTotal': total, 'pointsUsed': usedPts, 'voucherCode': voucher?.code ?? '', 'deliveryType': deliveryType, 'status': 'Menunggu', 'createdAt': FieldValue.serverTimestamp()});
     await _db.collection('products').doc(p.id).update({'stock': FieldValue.increment(-1)});
-    extraStoreDiscount = 0;
-    await addPoints(20, 'Cashback Poin Order $ordNo');
+    if (extraStoreDiscount > 0) {
+      extraStoreDiscount = 0;
+      await _db.collection('users').doc(currentUser!.id).update({'extraGameStoreDiscount': 0});
+    }
     return 'Pesanan $ordNo berhasil! Total bayar: ${formatRupiah(total)}';
   }
 
   Future<void> updateStoreOrderStatus(StoreOrder o, String newStatus) async => await _db.collection('store_orders').doc(o.id).update({'status': newStatus});
 
+  // ADMIN LOYALTY METHODS
+  Future<String?> seedDefaultLoyaltyConfigs() async {
+    final res = await LoyaltyApiService.postAction('seed_default_configs', sessionToken: _sessionToken, body: {'firebaseIdToken': await _tryFbToken()});
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal inisialisasi config.');
+  }
+
+  Future<String?> upsertMissionConfigAdmin(Map<String, dynamic> missionMap) async {
+    final res = await LoyaltyApiService.postAction('admin_upsert_mission', sessionToken: _sessionToken, body: {'mission': missionMap, 'firebaseIdToken': await _tryFbToken()});
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal simpan misi.');
+  }
+
+  Future<String?> updateCheckInConfigAdmin(CheckInConfig cfg) async {
+    final res = await LoyaltyApiService.postAction('admin_update_checkin_config', sessionToken: _sessionToken, body: {'config': cfg.toMap(), 'firebaseIdToken': await _tryFbToken()});
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal simpan konfigurasi check-in.');
+  }
+
+  Future<String?> adjustMemberPointsAdmin({required String targetPhone, required int points, required String description}) async {
+    final res = await LoyaltyApiService.postAction('admin_adjust_points', sessionToken: _sessionToken, body: {'targetPhone': targetPhone, 'points': points, 'description': description, 'firebaseIdToken': await _tryFbToken()});
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal penyesuaian poin.');
+  }
+
   @override
   void dispose() {
-    _otpSub?.cancel(); _splashSub?.cancel(); _promoSub?.cancel(); _srvSub?.cancel(); _prodSub?.cancel(); _vouchSub?.cancel(); _ordSub?.cancel(); _custSub?.cancel(); _ledgerSub?.cancel();
+    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _promoSub, _srvSub, _prodSub, _vouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub]) {
+      sub?.cancel();
+    }
     super.dispose();
   }
 }
