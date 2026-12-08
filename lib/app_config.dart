@@ -5,6 +5,9 @@ class AppConfig {
   static const String shopName = '2S Service Handphone';
   static const bool useFirebase = true;
 
+  // Backend Vercel terpercaya (waktu server WITA & transaksi poin atomik)
+  static const String backendBaseUrl = 'https://2s-member-app.vercel.app';
+
   // Nomor WA toko yang terhubung ke Fonnte (format 628...)
   static const String businessWaNumber = '62895414593299';
 
