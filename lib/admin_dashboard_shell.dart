@@ -1145,6 +1145,15 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: ctrl))),
           ),
         ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.stars_rounded, color: JpColors.gold),
+            title: const Text('Kelola Misi, Check-in & Member Point', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.missionConfigs.length} misi • Tabel Sen–Min & Ledger'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminLoyaltyPage(ctrl: ctrl))),
+          ),
+        ),
       ],
     );
   }
