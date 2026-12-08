@@ -19,11 +19,19 @@ class _AffiliatePageState extends State<AffiliatePage> {
   int _successReferral = 0;
   int _totalCommission = 0;
   bool _loadingStats = true;
+  bool _applyingRef = false;
+  final _refInputC = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadStats();
+  }
+
+  @override
+  void dispose() {
+    _refInputC.dispose();
+    super.dispose();
   }
 
   Future<void> _loadStats() async {
@@ -54,6 +62,23 @@ class _AffiliatePageState extends State<AffiliatePage> {
     if (widget.ctrl.isGuest) return _requireLogin();
     final msg = 'Yuk gabung jadi member *2S Service Handphone*! Pakai kode referral aku: *$_refCode* (atau buka $_refLink) untuk langsung dapat bonus poin ekstra saat daftar!';
     await launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(msg)}'), mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _submitFriendReferralCode() async {
+    if (widget.ctrl.isGuest) return _requireLogin();
+    final code = _refInputC.text.trim().toUpperCase();
+    if (code.isEmpty) return;
+    setState(() => _applyingRef = true);
+    final err = await widget.ctrl.claimMissionV2('perm_use_referral', referralCode: code);
+    if (!mounted) return;
+    setState(() => _applyingRef = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(err ?? 'Kode referral $code berhasil dipakai! +50 Member Poin masuk!'),
+        backgroundColor: err == null ? const Color(0xFF1E8E3E) : Colors.red[700],
+      ),
+    );
+    if (err == null) _refInputC.clear();
   }
 
   void _showQrReferralDialog() {
@@ -96,6 +121,9 @@ class _AffiliatePageState extends State<AffiliatePage> {
 
   @override
   Widget build(BuildContext context) {
+    final u = widget.ctrl.currentUser;
+    final canClaimFirstRef = u != null && _successReferral > 0 && !widget.ctrl.isMissionClaimed('perm_first_referral');
+
     return Scaffold(
       body: JpBackdrop(
         topFuji: true,
@@ -104,18 +132,13 @@ class _AffiliatePageState extends State<AffiliatePage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
             children: [
-              // 1. TOP BAR & LOGO
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   CircleAvatar(
                     radius: 18,
                     backgroundColor: Colors.white.withValues(alpha: 0.9),
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy),
-                      onPressed: () => Navigator.pop(context),
-                    ),
+                    child: IconButton(padding: EdgeInsets.zero, icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy), onPressed: () => Navigator.pop(context)),
                   ),
                   const TwoSMemberLogo(scale: 0.65),
                   const SizedBox(width: 36),
@@ -137,7 +160,6 @@ class _AffiliatePageState extends State<AffiliatePage> {
               ),
               const SizedBox(height: 10),
 
-              // 2. HERO ROW (Ganti dengan Image.asset maskot & badge PNG jika sudah ada asetnya nanti)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -165,7 +187,29 @@ class _AffiliatePageState extends State<AffiliatePage> {
               ),
               const SizedBox(height: 10),
 
-              // 3. SUMMARY STATS BAR (TOTAL PENGHASILAN + 3 KOLOM)
+              if (canClaimFirstRef) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: const Color(0xFFE6F6EC), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF2E9E49), width: 1.4)),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.emoji_events, color: Color(0xFF1E8E3E), size: 28),
+                      const SizedBox(width: 10),
+                      const Expanded(child: Text('Misi Ajak Teman Pertama Selesai! Klaim bonus +100 Member Poin sekarang.', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: JpColors.navy))),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1E8E3E)),
+                        onPressed: () async {
+                          final err = await widget.ctrl.claimMissionV2('perm_first_referral');
+                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err ?? '+100 Poin Ajak Teman Pertama diterima!')));
+                        },
+                        child: const Text('Klaim'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: _creamCard(r: 18),
@@ -213,7 +257,6 @@ class _AffiliatePageState extends State<AffiliatePage> {
               ),
               const SizedBox(height: 10),
 
-              // 4. KODE & LINK REFERRAL + QR & BAGIKAN (2 KOLOM ASIMETRIS)
               IntrinsicHeight(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -222,19 +265,9 @@ class _AffiliatePageState extends State<AffiliatePage> {
                       flex: 13,
                       child: Column(
                         children: [
-                          _copyBoxCard(
-                            title: 'Kode Referral Saya',
-                            value: _refCode,
-                            dashed: true,
-                            onCopy: () => _copyText(_refCode, 'Kode Referral'),
-                          ),
+                          _copyBoxCard(title: 'Kode Referral Saya', value: _refCode, dashed: true, onCopy: () => _copyText(_refCode, 'Kode Referral')),
                           const SizedBox(height: 8),
-                          _copyBoxCard(
-                            title: 'Link Referral Saya',
-                            value: _refLink,
-                            dashed: false,
-                            onCopy: () => _copyText(_refLink, 'Link Referral'),
-                          ),
+                          _copyBoxCard(title: 'Link Referral Saya', value: _refLink, dashed: false, onCopy: () => _copyText(_refLink, 'Link Referral')),
                         ],
                       ),
                     ),
@@ -243,25 +276,9 @@ class _AffiliatePageState extends State<AffiliatePage> {
                       flex: 7,
                       child: Column(
                         children: [
-                          Expanded(
-                            child: _sideActionTile(
-                              icon: Icons.qr_code_2_rounded,
-                              iconColor: const Color(0xFF6A1B9A),
-                              title: 'QR Referral',
-                              sub: 'Bagikan QR',
-                              onTap: _showQrReferralDialog,
-                            ),
-                          ),
+                          Expanded(child: _sideActionTile(icon: Icons.qr_code_2_rounded, iconColor: const Color(0xFF6A1B9A), title: 'QR Referral', sub: 'Bagikan QR', onTap: _showQrReferralDialog)),
                           const SizedBox(height: 8),
-                          Expanded(
-                            child: _sideActionTile(
-                              icon: Icons.share_rounded,
-                              iconColor: const Color(0xFF6A1B9A),
-                              title: 'Bagikan',
-                              sub: 'ke Teman',
-                              onTap: _shareToWhatsapp,
-                            ),
-                          ),
+                          Expanded(child: _sideActionTile(icon: Icons.share_rounded, iconColor: const Color(0xFF6A1B9A), title: 'Bagikan', sub: 'ke Teman', onTap: _shareToWhatsapp)),
                         ],
                       ),
                     ),
@@ -270,7 +287,40 @@ class _AffiliatePageState extends State<AffiliatePage> {
               ),
               const SizedBox(height: 10),
 
-              // 5. ESTIMASI PENDAPATAN
+              // MASUKKAN KODE REFERRAL TEMAN (+50 POIN, 1X PER AKUN)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: _creamCard(r: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _sectionHeader(Icons.card_giftcard, 'Gunakan Kode Referral Teman (+50 Poin)'),
+                    const SizedBox(height: 8),
+                    if (u != null && u.referredBy.isNotEmpty)
+                      Text('✅ Akun Anda sudah terhubung dengan kode referral: ${u.referredBy}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF1E8E3E)))
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _refInputC,
+                              textCapitalization: TextCapitalization.characters,
+                              decoration: const InputDecoration(hintText: 'Masukkan kode (mis: 2S-1234)', isDense: true, border: OutlineInputBorder()),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF6A1B9A)),
+                            onPressed: _applyingRef ? null : _submitFriendReferralCode,
+                            child: Text(_applyingRef ? '...' : 'Klaim +50'),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: _creamCard(r: 16),
@@ -307,7 +357,6 @@ class _AffiliatePageState extends State<AffiliatePage> {
               ),
               const SizedBox(height: 10),
 
-              // 6. KEUNTUNGAN PROGRAM AFILIASI (4 KOLOM)
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: _creamCard(r: 16),
@@ -330,7 +379,6 @@ class _AffiliatePageState extends State<AffiliatePage> {
               ),
               const SizedBox(height: 10),
 
-              // 7. CARA KERJA AFILIASI (3 LANGKAH)
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: _creamCard(r: 16),
@@ -353,7 +401,6 @@ class _AffiliatePageState extends State<AffiliatePage> {
               ),
               const SizedBox(height: 14),
 
-              // 8. TOMBOL CTA UNGU GLOSSY: AJAK TEMAN SEKARANG
               GestureDetector(
                 onTap: _shareToWhatsapp,
                 child: Container(
@@ -382,24 +429,22 @@ class _AffiliatePageState extends State<AffiliatePage> {
     );
   }
 
-  Widget _commissionVectorBadge() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF880E4F), Color(0xFFC2185B)]),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: JpColors.gold, width: 2.5),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 10, offset: const Offset(0, 4))],
-      ),
-      child: const Column(
-        children: [
-          Icon(Icons.workspace_premium, color: JpColors.gold, size: 22),
-          Text('Komisi Referral', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-          Text('10%', style: TextStyle(color: Color(0xFFFFE082), fontSize: 28, fontWeight: FontWeight.w900, height: 1.05)),
-        ],
-      ),
-    );
-  }
+  Widget _commissionVectorBadge() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF880E4F), Color(0xFFC2185B)]),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: JpColors.gold, width: 2.5),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 10, offset: const Offset(0, 4))],
+        ),
+        child: const Column(
+          children: [
+            Icon(Icons.workspace_premium, color: JpColors.gold, size: 22),
+            Text('Komisi Referral', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+            Text('10%', style: TextStyle(color: Color(0xFFFFE082), fontSize: 28, fontWeight: FontWeight.w900, height: 1.05)),
+          ],
+        ),
+      );
 
   Widget _statMiniCol(IconData icon, Color c, String val, String label) => Expanded(
         flex: 3,
@@ -416,142 +461,92 @@ class _AffiliatePageState extends State<AffiliatePage> {
         ),
       );
 
-  Widget _copyBoxCard({required String title, required String value, required bool dashed, required VoidCallback onCopy}) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: _creamCard(r: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            const CircleAvatar(radius: 10, backgroundColor: Color(0xFF6A1B9A), child: Icon(Icons.link, color: Colors.white, size: 12)),
-            const SizedBox(width: 6),
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: JpColors.navy)),
-          ]),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFFBF2),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: dashed ? const Color(0xFFD7B889) : const Color(0xFFE6D5B8)),
-                  ),
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: dashed ? TextAlign.center : TextAlign.left,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: dashed ? 13 : 11, color: JpColors.navy),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: onCopy,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Color(0xFFFFC107), Color(0xFFFF8F00)]),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.copy, size: 13, color: JpColors.navy),
-                      SizedBox(width: 3),
-                      Text('Salin', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11.5, color: JpColors.navy)),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sideActionTile({required IconData icon, required Color iconColor, required String title, required String sub, required VoidCallback onTap}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+  Widget _copyBoxCard({required String title, required String value, required bool dashed, required VoidCallback onCopy}) => Container(
+        padding: const EdgeInsets.all(10),
         decoration: _creamCard(r: 14),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: iconColor, size: 24),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5, color: JpColors.navy)),
-                  Text(sub, style: const TextStyle(fontSize: 10, color: JpColors.navyMuted)),
-                ],
-              ),
+            Row(children: [
+              const CircleAvatar(radius: 10, backgroundColor: Color(0xFF6A1B9A), child: Icon(Icons.link, color: Colors.white, size: 12)),
+              const SizedBox(width: 6),
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: JpColors.navy)),
+            ]),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                    decoration: BoxDecoration(color: const Color(0xFFFFFBF2), borderRadius: BorderRadius.circular(10), border: Border.all(color: dashed ? const Color(0xFFD7B889) : const Color(0xFFE6D5B8))),
+                    child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: dashed ? TextAlign.center : TextAlign.left, style: TextStyle(fontWeight: FontWeight.w800, fontSize: dashed ? 13 : 11, color: JpColors.navy)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                GestureDetector(
+                  onTap: onCopy,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFFFC107), Color(0xFFFF8F00)]), borderRadius: BorderRadius.circular(10)),
+                    child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.copy, size: 13, color: JpColors.navy), SizedBox(width: 3), Text('Salin', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11.5, color: JpColors.navy))]),
+                  ),
+                ),
+              ],
             ),
-            const Icon(Icons.chevron_right, size: 16, color: JpColors.navyMuted),
           ],
         ),
-      ),
-    );
-  }
+      );
+
+  Widget _sideActionTile({required IconData icon, required Color iconColor, required String title, required String sub, required VoidCallback onTap}) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: _creamCard(r: 14),
+          child: Row(
+            children: [
+              Icon(icon, color: iconColor, size: 24),
+              const SizedBox(width: 6),
+              Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5, color: JpColors.navy)), Text(sub, style: const TextStyle(fontSize: 10, color: JpColors.navyMuted))])),
+              const Icon(Icons.chevron_right, size: 16, color: JpColors.navyMuted),
+            ],
+          ),
+        ),
+      );
 
   Widget _estimateBox(String people, String money) => Expanded(
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
           decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFF0DFC2))),
-          child: Column(
-            children: [
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.group, size: 12, color: Color(0xFF6A1B9A)),
-                const SizedBox(width: 3),
-                Text(people, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: JpColors.navy)),
-              ]),
-              const SizedBox(height: 3),
-              Text(money, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFFD32F2F))),
-            ],
-          ),
+          child: Column(children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.group, size: 12, color: Color(0xFF6A1B9A)), const SizedBox(width: 3), Text(people, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: JpColors.navy))]),
+            const SizedBox(height: 3),
+            Text(money, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFFD32F2F))),
+          ]),
         ),
       );
 
-  Widget _sectionHeader(IconData icon, String title) => Row(
-        children: [
-          CircleAvatar(radius: 11, backgroundColor: const Color(0xFF6A1B9A), child: Icon(icon, color: Colors.white, size: 13)),
-          const SizedBox(width: 8),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: JpColors.navy)),
-        ],
-      );
+  Widget _sectionHeader(IconData icon, String title) => Row(children: [CircleAvatar(radius: 11, backgroundColor: const Color(0xFF6A1B9A), child: Icon(icon, color: Colors.white, size: 13)), const SizedBox(width: 8), Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: JpColors.navy)))]);
 
   Widget _benefitCol(IconData icon, Color c, String title, String sub) => Expanded(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: Column(
-            children: [
-              Icon(icon, color: c, size: 26),
-              const SizedBox(height: 4),
-              Text(title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 10.5, color: JpColors.navy, height: 1.15)),
-              const SizedBox(height: 3),
-              Text(sub, textAlign: TextAlign.center, style: const TextStyle(fontSize: 8.8, color: JpColors.navyMuted, height: 1.2)),
-            ],
-          ),
+          child: Column(children: [
+            Icon(icon, color: c, size: 26),
+            const SizedBox(height: 4),
+            Text(title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 10.5, color: JpColors.navy, height: 1.15)),
+            const SizedBox(height: 3),
+            Text(sub, textAlign: TextAlign.center, style: const TextStyle(fontSize: 8.8, color: JpColors.navyMuted, height: 1.2)),
+          ]),
         ),
       );
 
   Widget _stepCol(String num, IconData icon, Color c, String label) => Expanded(
-        child: Column(
-          children: [
-            CircleAvatar(radius: 9, backgroundColor: JpColors.gold, child: Text(num, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white))),
-            const SizedBox(height: 4),
-            Icon(icon, color: c, size: 24),
-            const SizedBox(height: 4),
-            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: JpColors.navy, height: 1.2)),
-          ],
-        ),
+        child: Column(children: [
+          CircleAvatar(radius: 9, backgroundColor: JpColors.gold, child: Text(num, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white))),
+          const SizedBox(height: 4),
+          Icon(icon, color: c, size: 24),
+          const SizedBox(height: 4),
+          Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: JpColors.navy, height: 1.2)),
+        ]),
       );
 }
-// AKHIR FILE affiliate_page.dart
