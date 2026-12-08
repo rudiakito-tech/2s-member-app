@@ -51,8 +51,9 @@ class PromoBannerItem {
 
 class MemberUser {
   String id, name, phone, email, photoUrl, referralCode, claimedMissionDate;
-  bool isEmailVerified, isWaVerified, emailMissionClaimed;
-  int points, checkInStreak;
+  String birthDate, city, gender, referredBy, lastCheckInDateKey, lastSpinDateKey;
+  bool isEmailVerified, isWaVerified, emailMissionClaimed, profileCompleted, firstReferralRewarded;
+  int points, gameCoins, checkInStreak, totalCheckIns, extraGameStoreDiscount;
   DateTime? lastCheckInDate, lastSpinDate;
   List<String> claimedDailyMissions;
 
@@ -66,14 +67,26 @@ class MemberUser {
     this.isWaVerified = true,
     this.emailMissionClaimed = false,
     this.points = 150,
+    this.gameCoins = 100,
     required this.referralCode,
     this.checkInStreak = 0,
+    this.totalCheckIns = 0,
+    this.birthDate = '',
+    this.city = '',
+    this.gender = '',
+    this.profileCompleted = false,
+    this.referredBy = '',
+    this.firstReferralRewarded = false,
+    this.lastCheckInDateKey = '',
+    this.lastSpinDateKey = '',
+    this.extraGameStoreDiscount = 0,
     this.lastCheckInDate,
     this.lastSpinDate,
     this.claimedMissionDate = '',
     this.claimedDailyMissions = const [],
   });
 
+  DateTime? get birthDateParsed => birthDate.isEmpty ? null : DateTime.tryParse(birthDate);
   String get tier => points >= 2000 ? 'Platinum' : (points >= 1000 ? 'Gold' : (points >= 400 ? 'Silver' : 'Bronze'));
 }
 
@@ -108,10 +121,10 @@ class ServiceOrder {
   final String beforePhotoUrl, afterPhotoUrl, claimCode, paymentStatus, sparepartSource, sparepartNote, techNote;
   final String branchName, branchAddress, technician, paymentMethod;
   String status;
-  final int totalCost, paidAmount, sparepartCost, warrantyDays, laborCost, customerPartsCost, discount;
+  final int totalCost, paidAmount, sparepartCost, warrantyDays, laborCost, customerPartsCost, discount, awardedPointsAmount;
   final DateTime createdAt;
   final DateTime? estimatedCompletionAt, completedAt;
-  final bool isCostConfirmed;
+  final bool isCostConfirmed, pointsReversed;
   final List<WarrantyPartItem> warrantyItems;
   final List<ServiceStatusStep> statusHistory;
   bool warrantyClaimed, claimUsed, pointsAwarded;
@@ -154,6 +167,8 @@ class ServiceOrder {
     this.warrantyDays = 30,
     this.warrantyClaimed = false,
     this.pointsAwarded = false,
+    this.awardedPointsAmount = 0,
+    this.pointsReversed = false,
   });
 
   String get fullDeviceName => '$brand $deviceType'.trim().isNotEmpty ? '$brand $deviceType'.trim() : deviceName;
@@ -188,28 +203,19 @@ class StoreOrder {
 }
 
 class CashLedgerItem {
-  final String id, title, type; // 'IN' (masuk), 'OUT' (keluar), 'OWNER' (in owner), 'SETOR' (setor ke owner)
+  final String id, title, type;
   final int amount;
-  final String category; // 'Servis', 'Store', 'Gaji', 'Operasional', 'Sparepart', 'Setoran'
-  final String note;
+  final String category, note;
   final DateTime createdAt;
-
-  CashLedgerItem({
-    required this.id,
-    required this.title,
-    required this.type,
-    required this.amount,
-    required this.category,
-    this.note = '',
-    required this.createdAt,
-  });
+  CashLedgerItem({required this.id, required this.title, required this.type, required this.amount, required this.category, this.note = '', required this.createdAt});
 }
 
 class PointHistory {
-  final String title;
+  final String title, source;
   final int amount;
+  final int? balanceAfter;
   final DateTime date;
-  PointHistory(this.title, this.amount, this.date);
+  PointHistory(this.title, this.amount, this.date, {this.source = 'other', this.balanceAfter});
 }
 
 class OtpStartResult {
@@ -222,4 +228,3 @@ class GoogleAuthResult {
   final String? email, name, error;
   GoogleAuthResult({this.loggedIn = false, this.needsWaRegistration = false, this.email, this.name, this.error});
 }
-// AKHIR FILE models.dart
