@@ -264,6 +264,7 @@ class AppDataController extends ChangeNotifier {
           'city': 'Banjarmasin',
           'isMainBranch': true,
           'storeArea': '50 m²',
+          'mapsUrl': '',
           'description': '2S Member Service Saka Permai hadir untuk memberikan layanan service handphone dan komputer dengan cepat, profesional dan bergaransi.',
           'isActive': true,
           'sortOrder': 1,
@@ -280,6 +281,7 @@ class AppDataController extends ChangeNotifier {
           'city': 'Banjarmasin',
           'isMainBranch': false,
           'storeArea': '45 m²',
+          'mapsUrl': '',
           'description': '2S Member Cabang HKSN melayani pergantian LCD, baterai, software, dan perbaikan mesin bergaransi.',
           'isActive': true,
           'sortOrder': 2,
@@ -296,6 +298,7 @@ class AppDataController extends ChangeNotifier {
           'city': 'Barito Kuala',
           'isMainBranch': false,
           'storeArea': '40 m²',
+          'mapsUrl': '',
           'description': '2S Member Berangas Barat siap melayani konsultasi kerusakan dan service cepat untuk seluruh warga Alalak dan sekitarnya.',
           'isActive': true,
           'sortOrder': 3,
@@ -321,6 +324,7 @@ class AppDataController extends ChangeNotifier {
           city: (d['city'] ?? 'Banjarmasin').toString(),
           isMainBranch: d['isMainBranch'] ?? false,
           storeArea: (d['storeArea'] ?? '50 m²').toString(),
+          mapsUrl: (d['mapsUrl'] ?? '').toString(),
           description: (d['description'] ?? '').toString(),
         );
       }).toList();
@@ -342,6 +346,7 @@ class AppDataController extends ChangeNotifier {
     String city = 'Banjarmasin',
     bool isMainBranch = false,
     String storeArea = '50 m²',
+    String mapsUrl = '',
     String description = '',
   }) async {
     final payload = {
@@ -355,6 +360,7 @@ class AppDataController extends ChangeNotifier {
       'city': city.trim().isEmpty ? 'Banjarmasin' : city.trim(),
       'isMainBranch': isMainBranch,
       'storeArea': storeArea.trim().isEmpty ? '50 m²' : storeArea.trim(),
+      'mapsUrl': mapsUrl.trim(),
       'description': description.trim(),
       'isActive': isActive,
       'sortOrder': sortOrder,
