@@ -265,7 +265,6 @@ class ServiceDetailPage extends StatelessWidget {
                     ])),
                     const SizedBox(height: 12),
 
-                    // INFORMASI GARANSI + COUNTING DOWN TIMER LIVE
                     _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       const Row(children: [Icon(Icons.verified_user, color: JpColors.navy, size: 19), SizedBox(width: 8), Text('Informasi Garansi', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy))]),
                       const SizedBox(height: 10),
@@ -298,7 +297,7 @@ class ServiceDetailPage extends StatelessWidget {
                     Row(children: [
                       Expanded(child: _whiteOutlineBtn(Icons.share, 'Bagikan Nota', () => _shareSummary(context, s))),
                       const SizedBox(width: 8),
-                      Expanded(child: _whiteOutlineBtn(Icons.location_on_outlined, 'Lokasi Cabang', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage())))),
+                      Expanded(child: _whiteOutlineBtn(Icons.location_on_outlined, 'Lokasi Cabang', () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))))),
                     ]),
                     if (ctrl.isAdminMode && ctrl.canUseAdmin) ...[
                       const SizedBox(height: 8),
@@ -353,4 +352,3 @@ class ServiceDetailPage extends StatelessWidget {
   Widget _kvRow(String k, String v, {bool bold = false}) => Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 108, child: Text(k, style: const TextStyle(fontSize: 12.5, color: JpColors.navyMuted))), const Text(': ', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted)), Expanded(child: Text(v, style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.w900 : FontWeight.w700, color: JpColors.navy)))]));
   Widget _whiteOutlineBtn(IconData icon, String label, VoidCallback onTap) => SizedBox(height: 44, child: OutlinedButton.icon(style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.94), foregroundColor: JpColors.navy, side: const BorderSide(color: JpColors.inputBorder), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22))), onPressed: onTap, icon: Icon(icon, size: 17), label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))));
 }
-// AKHIR FILE service_detail_page.dart
