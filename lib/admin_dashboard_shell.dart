@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'admin_loyalty_page.dart';
 import 'app_config.dart';
 import 'cloudinary_service.dart';
 import 'create_nota_page.dart';
@@ -10,7 +11,6 @@ import 'promo_page.dart';
 import 'qr_member_widgets.dart';
 import 'service_progress_page.dart';
 import 'splash_admin_page.dart';
-import 'admin_loyalty_page.dart';
 
 Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
   if (s.customerPhone.startsWith('TEMP-')) return;
@@ -336,7 +336,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         const Text('Pemisahan akurat antara uang fisik di laci, non-tunai, setoran owner, & laba bersih.', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
         const SizedBox(height: 14),
 
-        // KARTU SALDO KAS LACI REAL-TIME
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -378,7 +377,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         ),
         const SizedBox(height: 14),
 
-        // 3 TOMBOL AKSI KAS
         Row(
           children: [
             Expanded(child: _ledgerActionBtn(Icons.arrow_downward, 'In / Masuk', Colors.green, () => _showLedgerDialog(isIncome: true))),
@@ -390,7 +388,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         ),
         const SizedBox(height: 18),
 
-        // FILTER PERIODE
         const Text('Filter Laporan Per Hari / Periode', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 8),
         SingleChildScrollView(
@@ -399,21 +396,11 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             children: [
               _filterChip('Hari Ini', _ledgerFilterMode == 'today', () => setState(() => _ledgerFilterMode = 'today')),
               const SizedBox(width: 6),
-              _filterChip(
-                _ledgerFilterMode == 'date' ? 'Tgl: ${_formatDateShort(_selectedDate)}' : 'Pilih Tanggal',
-                _ledgerFilterMode == 'date',
-                _pickSingleDate,
-              ),
+              _filterChip(_ledgerFilterMode == 'date' ? 'Tgl: ${_formatDateShort(_selectedDate)}' : 'Pilih Tanggal', _ledgerFilterMode == 'date', _pickSingleDate),
               const SizedBox(width: 6),
               _filterChip('Bulan Ini', _ledgerFilterMode == 'month', () => setState(() => _ledgerFilterMode = 'month')),
               const SizedBox(width: 6),
-              _filterChip(
-                _ledgerFilterMode == 'range' && _selectedRange != null
-                    ? '${_formatDateShort(_selectedRange!.start)}-${_formatDateShort(_selectedRange!.end)}'
-                    : 'Rentang Tgl',
-                _ledgerFilterMode == 'range',
-                _pickDateRange,
-              ),
+              _filterChip(_ledgerFilterMode == 'range' && _selectedRange != null ? '${_formatDateShort(_selectedRange!.start)}-${_formatDateShort(_selectedRange!.end)}' : 'Rentang Tgl', _ledgerFilterMode == 'range', _pickDateRange),
               const SizedBox(width: 6),
               _filterChip('Semua', _ledgerFilterMode == 'all', () => setState(() => _ledgerFilterMode = 'all')),
             ],
@@ -421,11 +408,9 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         ),
         const SizedBox(height: 12),
 
-        // KARTU RINGKASAN RINCI BERDASARKAN FILTER
         _detailedSummaryCard(periodLabel, summary),
         const SizedBox(height: 16),
 
-        // RINCIAN TRANSAKSI PER HARI (AUDIT LOG)
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -493,10 +478,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        '${item.isPositive ? "+" : "-"}${ctrl.formatRupiah(item.amount)}',
-                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, color: item.color),
-                      ),
+                      Text('${item.isPositive ? "+" : "-"}${ctrl.formatRupiah(item.amount)}', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, color: item.color)),
                       if (item.ledgerId != null)
                         IconButton(
                           tooltip: 'Hapus catatan kas',
@@ -565,37 +547,21 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             ],
           ),
           const Divider(height: 16),
-
-          // PENDAPATAN
           rowLine('• Servis Tunai (Cash)', m['srvCashIn'] ?? 0, color: Colors.green),
           rowLine('• Servis Non-Tunai (TF / QRIS)', m['srvNonCashIn'] ?? 0, color: Colors.blue),
           rowLine('• Pemasukan Kas Lainnya [IN]', m['ledIn'] ?? 0, color: Colors.green),
           rowLine('Total Pendapatan Kotor', m['grossIncome'] ?? 0, color: Colors.green, bold: true),
           const Divider(height: 14),
-
-          // MODAL & BEBAN
           rowLine('• Sparepart (dari Kas Toko)', m['spCash'] ?? 0, color: Colors.red),
           rowLine('• Sparepart (TF dari Owner)', m['spOwner'] ?? 0, color: Colors.indigo),
           rowLine('• Pengeluaran Ops / Gaji [OUT]', m['ledOut'] ?? 0, color: Colors.red),
           rowLine('Total Modal & Beban Usaha', m['totalExpense'] ?? 0, color: Colors.red, bold: true),
           const Divider(height: 16),
-
-          // LABA BERSIH
-          rowLine(
-            'LABA BERSIH USAHA',
-            netProfit,
-            color: netProfit >= 0 ? const Color(0xFF1E8E3E) : Colors.red,
-            bold: true,
-          ),
-
+          rowLine('LABA BERSIH USAHA', netProfit, color: netProfit >= 0 ? const Color(0xFF1E8E3E) : Colors.red, bold: true),
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF6F8FC),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE1E8F2)),
-            ),
+            decoration: BoxDecoration(color: const Color(0xFFF6F8FC), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE1E8F2))),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -606,13 +572,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                 rowLine('- Uang Keluar Laci (Part Kas + OUT + Setor)', m['cashOutDrawer'] ?? 0, color: Colors.deepOrange),
                 rowLine('  (Setor ke Owner: ${ctrl.formatRupiah(m['ledSetor'] ?? 0)})', m['ledSetor'] ?? 0, color: Colors.purple),
                 const Divider(height: 10),
-                rowLine(
-                  'Selisih Kas Laci Periode Ini',
-                  cashDelta,
-                  color: cashDelta >= 0 ? JpColors.navy : Colors.red,
-                  bold: true,
-                  prefix: cashDelta > 0 ? '+' : '',
-                ),
+                rowLine('Selisih Kas Laci Periode Ini', cashDelta, color: cashDelta >= 0 ? JpColors.navy : Colors.red, bold: true, prefix: cashDelta > 0 ? '+' : ''),
               ],
             ),
           ),
@@ -672,44 +632,30 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    ledgerType == 'IN'
-                        ? 'Menambah Kas Laci & dihitung sebagai Pendapatan/Laba.'
-                        : 'Menambah Kas Laci saja (tidak dihitung omzet/laba).',
+                    ledgerType == 'IN' ? 'Menambah Kas Laci & dihitung sebagai Pendapatan/Laba.' : 'Menambah Kas Laci saja (tidak dihitung omzet/laba).',
                     style: const TextStyle(fontSize: 11, color: JpColors.navyMuted),
                   ),
                   const SizedBox(height: 10),
                 ],
                 TextField(
                   controller: titleC,
-                  decoration: InputDecoration(
-                    labelText: isIncome ? 'Keterangan (misal: Jual Tempered Glass)' : 'Keterangan (misal: Gaji Teknisi Andi)',
-                    border: const OutlineInputBorder(),
-                  ),
+                  decoration: InputDecoration(labelText: isIncome ? 'Keterangan (misal: Jual Tempered Glass)' : 'Keterangan (misal: Gaji Teknisi Andi)', border: const OutlineInputBorder()),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: amountC,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Nominal (Rp)', border: OutlineInputBorder()),
-                ),
+                TextField(controller: amountC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nominal (Rp)', border: OutlineInputBorder())),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   value: category,
                   decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder()),
                   items: (isIncome
-                          ? (ledgerType == 'OWNER'
-                              ? ['In Cash Owner', 'Tambahan Modal Kasir']
-                              : ['Penjualan / Jasa Non-Nota', 'Pendapatan Lainnya'])
+                          ? (ledgerType == 'OWNER' ? ['In Cash Owner', 'Tambahan Modal Kasir'] : ['Penjualan / Jasa Non-Nota', 'Pendapatan Lainnya'])
                           : ['Gaji Karyawan', 'Operasional Toko', 'Listrik / Wifi', 'Beli Alat / Perlengkapan', 'Lainnya'])
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                       .toList(),
                   onChanged: (v) => setDlg(() => category = v ?? category),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: noteC,
-                  decoration: const InputDecoration(labelText: 'Catatan (Opsional)', border: OutlineInputBorder()),
-                ),
+                TextField(controller: noteC, decoration: const InputDecoration(labelText: 'Catatan (Opsional)', border: OutlineInputBorder())),
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -717,15 +663,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                     Text('Tanggal: ${_formatDateShort(pickedDate)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     TextButton.icon(
                       onPressed: () async {
-                        final d = await showDatePicker(
-                          context: ctx,
-                          initialDate: pickedDate,
-                          firstDate: DateTime(2023),
-                          lastDate: DateTime.now().add(const Duration(days: 7)),
-                        );
-                        if (d != null) {
-                          setDlg(() => pickedDate = DateTime(d.year, d.month, d.day, DateTime.now().hour, DateTime.now().minute));
-                        }
+                        final d = await showDatePicker(context: ctx, initialDate: pickedDate, firstDate: DateTime(2023), lastDate: DateTime.now().add(const Duration(days: 7)));
+                        if (d != null) setDlg(() => pickedDate = DateTime(d.year, d.month, d.day, DateTime.now().hour, DateTime.now().minute));
                       },
                       icon: const Icon(Icons.calendar_today, size: 16),
                       label: const Text('Ubah Tgl'),
@@ -744,14 +683,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Isi keterangan dan nominal > 0 terlebih dahulu.')));
                   return;
                 }
-                await widget.ctrl.addCashLedger(
-                  title: titleC.text,
-                  type: ledgerType,
-                  amount: amt,
-                  category: category,
-                  note: noteC.text,
-                  createdAt: pickedDate,
-                );
+                await widget.ctrl.addCashLedger(title: titleC.text, type: ledgerType, amount: amt, category: category, note: noteC.text, createdAt: pickedDate);
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Catatan kas berhasil disimpan ke Firestore!')));
               },
@@ -790,28 +722,18 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                   decoration: InputDecoration(
                     labelText: 'Nominal Setoran (Rp)',
                     border: const OutlineInputBorder(),
-                    suffixIcon: currentCash > 0
-                        ? TextButton(
-                            onPressed: () => setDlg(() => amountC.text = currentCash.toString()),
-                            child: const Text('Semua', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                          )
-                        : null,
+                    suffixIcon: currentCash > 0 ? TextButton(onPressed: () => setDlg(() => amountC.text = currentCash.toString()), child: const Text('Semua', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold))) : null,
                   ),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   value: tujuan,
                   decoration: const InputDecoration(labelText: 'Tujuan Setoran', border: OutlineInputBorder()),
-                  items: ['Setor Tunai ke Owner', 'Setor ke Rekening Bank', 'Setor Brankas Toko']
-                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                      .toList(),
+                  items: ['Setor Tunai ke Owner', 'Setor ke Rekening Bank', 'Setor Brankas Toko'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
                   onChanged: (v) => setDlg(() => tujuan = v ?? tujuan),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: noteC,
-                  decoration: const InputDecoration(labelText: 'Catatan (Opsional)', border: OutlineInputBorder()),
-                ),
+                TextField(controller: noteC, decoration: const InputDecoration(labelText: 'Catatan (Opsional)', border: OutlineInputBorder())),
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -819,15 +741,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                     Text('Tanggal: ${_formatDateShort(pickedDate)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     TextButton.icon(
                       onPressed: () async {
-                        final d = await showDatePicker(
-                          context: ctx,
-                          initialDate: pickedDate,
-                          firstDate: DateTime(2023),
-                          lastDate: DateTime.now().add(const Duration(days: 7)),
-                        );
-                        if (d != null) {
-                          setDlg(() => pickedDate = DateTime(d.year, d.month, d.day, DateTime.now().hour, DateTime.now().minute));
-                        }
+                        final d = await showDatePicker(context: ctx, initialDate: pickedDate, firstDate: DateTime(2023), lastDate: DateTime.now().add(const Duration(days: 7)));
+                        if (d != null) setDlg(() => pickedDate = DateTime(d.year, d.month, d.day, DateTime.now().hour, DateTime.now().minute));
                       },
                       icon: const Icon(Icons.calendar_today, size: 16),
                       label: const Text('Ubah Tgl'),
@@ -851,14 +766,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Nominal setor melebihi sisa kas laci (${widget.ctrl.formatRupiah(currentCash)}).')));
                   return;
                 }
-                await widget.ctrl.addCashLedger(
-                  title: tujuan,
-                  type: 'SETOR',
-                  amount: amt,
-                  category: 'Setoran',
-                  note: noteC.text,
-                  createdAt: pickedDate,
-                );
+                await widget.ctrl.addCashLedger(title: tujuan, type: 'SETOR', amount: amt, category: 'Setoran', note: noteC.text, createdAt: pickedDate);
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Setoran ${widget.ctrl.formatRupiah(amt)} berhasil dicatat!')));
               },
@@ -878,11 +786,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         content: Text('Yakin hapus "$title"? Saldo kas & laporan akan otomatis dihitung ulang.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
-          ),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.red), onPressed: () => Navigator.pop(ctx, true), child: const Text('Hapus')),
         ],
       ),
     );
@@ -921,18 +825,13 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ),
         ),
         const SizedBox(height: 12),
-
         Row(
           children: [
             Expanded(
               child: SizedBox(
                 height: 44,
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: JpColors.orange,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
+                  style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                   onPressed: () => _openCreateNota(),
                   icon: const Icon(Icons.note_add, size: 18),
                   label: const Text('Tambah Nota', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
@@ -944,12 +843,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
               child: SizedBox(
                 height: 44,
                 child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: JpColors.navy,
-                    side: const BorderSide(color: JpColors.navy, width: 1.3),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
+                  style: OutlinedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: JpColors.navy, side: const BorderSide(color: JpColors.navy, width: 1.3), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                   onPressed: _scanAndOpenNota,
                   icon: const Icon(Icons.qr_code_scanner, size: 18),
                   label: const Text('Scan QR Nota', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
@@ -959,10 +853,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ],
         ),
         const SizedBox(height: 14),
-
         Text('Antrean Servis (${filtered.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 8),
-
         if (filtered.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Belum ada data servis.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted))))
         else
@@ -978,10 +870,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text('${s.invoiceNo} (${s.id})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: JpColors.navy)),
-                          Chip(
-                            label: Text(s.status, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                            backgroundColor: s.status == 'Selesai' || s.status == 'Diambil' ? Colors.green.withValues(alpha: 0.15) : Colors.orange.withValues(alpha: 0.15),
-                          ),
+                          Chip(label: Text(s.status, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)), backgroundColor: s.status == 'Selesai' || s.status == 'Diambil' ? Colors.green.withValues(alpha: 0.15) : Colors.orange.withValues(alpha: 0.15)),
                         ],
                       ),
                       Text('Pelanggan: ${s.customerName.isEmpty ? "-" : s.customerName} • ${s.customerPhone}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF1E56A0))),
@@ -1000,11 +889,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                           ),
                           const SizedBox(width: 8),
                           if (!s.customerPhone.startsWith('TEMP-'))
-                            IconButton(
-                              tooltip: 'Kirim e-Nota WA',
-                              onPressed: () => sendServiceNotaWa(ctrl, s),
-                              icon: const Icon(Icons.chat, color: Colors.green),
-                            ),
+                            IconButton(tooltip: 'Kirim e-Nota WA', onPressed: () => sendServiceNotaWa(ctrl, s), icon: const Icon(Icons.chat, color: Colors.green)),
                         ],
                       ),
                     ],
@@ -1034,10 +919,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                 margin: const EdgeInsets.only(bottom: 10),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundImage: c.photoUrl.isNotEmpty ? NetworkImage(c.photoUrl) : null,
-                    child: c.photoUrl.isEmpty ? const Icon(Icons.person) : null,
-                  ),
+                  leading: CircleAvatar(backgroundImage: c.photoUrl.isNotEmpty ? NetworkImage(c.photoUrl) : null, child: c.photoUrl.isEmpty ? const Icon(Icons.person) : null),
                   title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                   subtitle: Text('WA: ${c.phone} • Referral: ${c.referralCode}\nPoin: ${c.points} pts • Tier: ${c.tier}', style: const TextStyle(fontSize: 12)),
                   isThreeLine: true,
@@ -1066,12 +948,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text('Kelola Store & Pesanan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: DashTheme.primary),
-              onPressed: _showAddProductDialog,
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('Tambah Produk'),
-            ),
+            FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: _showAddProductDialog, icon: const Icon(Icons.add, size: 16), label: const Text('Tambah Produk')),
           ],
         ),
         const SizedBox(height: 14),
@@ -1098,9 +975,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                   trailing: DropdownButton<String>(
                     value: o.status,
                     items: ['Menunggu', 'Diproses', 'Siap Diambil', 'Selesai'].map((st) => DropdownMenuItem(value: st, child: Text(st))).toList(),
-                    onChanged: (v) {
-                      if (v != null) ctrl.updateStoreOrderStatus(o, v);
-                    },
+                    onChanged: (v) { if (v != null) ctrl.updateStoreOrderStatus(o, v); },
                   ),
                 ),
               )),
@@ -1118,6 +993,15 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
       children: [
         const Text('Pengaturan & Pemasaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 14),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.stars_rounded, color: JpColors.gold),
+            title: const Text('Kelola Misi, Check-in & Member Point', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.missionConfigs.length} misi • Tabel Sen–Min & Ledger'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminLoyaltyPage(ctrl: ctrl))),
+          ),
+        ),
         Card(
           child: ListTile(
             leading: const Icon(Icons.local_offer, color: DashTheme.primary),
@@ -1143,15 +1027,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             subtitle: Text('Aktif: ${ctrl.splashConfig.type.toUpperCase()} (${ctrl.splashConfig.durationSeconds}s)'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: ctrl))),
-          ),
-        ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.stars_rounded, color: JpColors.gold),
-            title: const Text('Kelola Misi, Check-in & Member Point', style: TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('${ctrl.missionConfigs.length} misi • Tabel Sen–Min & Ledger'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminLoyaltyPage(ctrl: ctrl))),
           ),
         ),
       ],
