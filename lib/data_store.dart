@@ -26,7 +26,7 @@ class AppDataController extends ChangeNotifier {
   bool isInitialized = false;
   int extraStoreDiscount = 0;
 
-  bool _googleReady = false, _seededProducts = false, _seededPromos = false;
+  bool _googleReady = false, _seededProducts = false, _seededPromos = false, _seededBranches = false;
   String? pendingGoogleEmail, pendingGoogleName, pendingRegisterPhotoUrl, verifiedResetPhone, _sessionToken;
   DateTime? _serverUtcAtSync, _deviceUtcAtSync;
   String _sharedAppTodayKey = '';
@@ -34,9 +34,10 @@ class AppDataController extends ChangeNotifier {
   final Set<String> _completedLocalEventIds = {};
 
   StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub, _userDocSub, _checkInCfgSub;
-  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub;
+  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub;
 
   List<PromoBannerItem> promos = [];
+  List<BranchItem> branches = [];
   List<ServiceOrder> services = [];
   List<StoreProduct> products = [];
   List<VoucherItem> vouchers = [];
@@ -233,6 +234,7 @@ class AppDataController extends ChangeNotifier {
       _listenSplashConfig();
       _listenCheckInConfig();
       _listenMissionConfigs();
+      _listenBranches();
       _listenPromos();
       _listenStoreCatalog();
       await _loadLeaderboard();
@@ -245,6 +247,86 @@ class AppDataController extends ChangeNotifier {
     isInitialized = true;
     notifyListeners();
   }
+
+  void _listenBranches() {
+    _branchSub?.cancel();
+    _branchSub = _db.collection('branches').orderBy('sortOrder').snapshots().listen((snap) async {
+      if (snap.docs.isEmpty && !_seededBranches) {
+        _seededBranches = true;
+        final batch = _db.batch();
+        batch.set(_db.collection('branches').doc(), {
+          'name': '2S Service Handphone - Cabang Pusat',
+          'address': 'Jl. Contoh Alamat Toko No. 12',
+          'phone': AppConfig.businessWaNumber,
+          'hours': '09:00 - 21:00 • Buka Setiap Hari',
+          'latitude': -5.147665,
+          'longitude': 119.432732,
+          'isActive': true,
+          'sortOrder': 1,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        batch.set(_db.collection('branches').doc(), {
+          'name': '2S Service Handphone - Cabang 2',
+          'address': 'Jl. Contoh Cabang Kedua No. 45',
+          'phone': AppConfig.businessWaNumber,
+          'hours': '10:00 - 21:00 • Buka Setiap Hari',
+          'latitude': -5.158900,
+          'longitude': 119.445100,
+          'isActive': true,
+          'sortOrder': 2,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        await batch.commit();
+        return;
+      }
+      branches = snap.docs.map((doc) {
+        final d = doc.data();
+        return BranchItem(
+          id: doc.id,
+          name: (d['name'] ?? 'Cabang 2S').toString(),
+          address: (d['address'] ?? '-').toString(),
+          phone: (d['phone'] ?? AppConfig.businessWaNumber).toString(),
+          hours: (d['hours'] ?? '09:00 - 21:00').toString(),
+          latitude: ((d['latitude'] ?? -5.147665) as num).toDouble(),
+          longitude: ((d['longitude'] ?? 119.432732) as num).toDouble(),
+          isActive: d['isActive'] ?? true,
+          sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(),
+        );
+      }).toList();
+      notifyListeners();
+    });
+  }
+
+  Future<void> addOrUpdateBranch({
+    String? id,
+    required String name,
+    required String address,
+    required String phone,
+    required String hours,
+    required double latitude,
+    required double longitude,
+    bool isActive = true,
+    int sortOrder = 1,
+  }) async {
+    final payload = {
+      'name': name.trim(),
+      'address': address.trim(),
+      'phone': normalizePhone(phone.trim().isEmpty ? AppConfig.businessWaNumber : phone),
+      'hours': hours.trim(),
+      'latitude': latitude,
+      'longitude': longitude,
+      'isActive': isActive,
+      'sortOrder': sortOrder,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (id != null && id.isNotEmpty) {
+      await _db.collection('branches').doc(id).update(payload);
+    } else {
+      await _db.collection('branches').add({...payload, 'createdAt': FieldValue.serverTimestamp()});
+    }
+  }
+
+  Future<void> deleteBranch(String id) async => await _db.collection('branches').doc(id).delete();
 
   void _listenSplashConfig() {
     _splashSub?.cancel();
@@ -1194,7 +1276,7 @@ class AppDataController extends ChangeNotifier {
 
   @override
   void dispose() {
-    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _promoSub, _srvSub, _prodSub, _vouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub]) {
+    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub]) {
       sub?.cancel();
     }
     super.dispose();
