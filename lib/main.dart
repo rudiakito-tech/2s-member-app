@@ -23,6 +23,17 @@ Future<void> main() async {
     }
   } catch (_) {}
 
+  // PENGATURAN NAVIGASI HP: Menyatu dengan warna aplikasi & tidak menabrak
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.white,
+      systemNavigationBarIconBrightness: Brightness.dark,
+      systemNavigationBarDividerColor: Colors.transparent,
+    ),
+  );
+
   if (AppConfig.useFirebase) {
     await Firebase.initializeApp(options: AppConfig.firebaseAndroidOptions);
   }
