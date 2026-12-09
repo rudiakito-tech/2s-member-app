@@ -23,6 +23,7 @@ class _AdminBranchesPageState extends State<AdminBranchesPage> {
     final phoneC = TextEditingController(text: existing?.phone ?? AppConfig.businessWaNumber);
     final hoursC = TextEditingController(text: existing?.hours ?? '08.00 - 22.00 WITA');
     final areaC = TextEditingController(text: existing?.storeArea ?? '50 m²');
+    final mapsUrlC = TextEditingController(text: existing?.mapsUrl ?? '');
     final latC = TextEditingController(text: (existing?.latitude ?? -3.324200).toString());
     final lngC = TextEditingController(text: (existing?.longitude ?? 114.588900).toString());
     final descC = TextEditingController(text: existing?.description ?? '');
@@ -111,6 +112,21 @@ class _AdminBranchesPageState extends State<AdminBranchesPage> {
                 const SizedBox(height: 8),
                 TextField(controller: hoursC, decoration: const InputDecoration(labelText: 'Jam Operasional (misal: 08.00 - 22.00 WITA)', border: OutlineInputBorder())),
                 const SizedBox(height: 8),
+
+                // INPUT LINK RESMI GOOGLE MAPS
+                TextField(
+                  controller: mapsUrlC,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Link Resmi Google Maps Cabang',
+                    hintText: 'https://maps.app.goo.gl/...',
+                    helperText: 'Tempel link share dari Google Maps toko terdaftar',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.link, color: Colors.green),
+                  ),
+                ),
+                const SizedBox(height: 8),
+
                 Row(
                   children: [
                     Expanded(child: TextField(controller: latC, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: const InputDecoration(labelText: 'Latitude', border: OutlineInputBorder()))),
@@ -171,6 +187,7 @@ class _AdminBranchesPageState extends State<AdminBranchesPage> {
                         address: addrC.text,
                         phone: phoneC.text,
                         hours: hoursC.text,
+                        mapsUrl: mapsUrlC.text,
                         latitude: lat,
                         longitude: lng,
                         photoUrl: photoUrl,
@@ -294,6 +311,18 @@ class _AdminBranchesPageState extends State<AdminBranchesPage> {
                             const SizedBox(height: 8),
                             Text(b.address, style: const TextStyle(fontSize: 12, color: JpColors.navy)),
                             Text('Jam: ${b.hours} • WA: ${b.phone}', style: const TextStyle(fontSize: 11.5, color: JpColors.navyMuted)),
+                            if (b.mapsUrl.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Row(
+                                children: [
+                                  const Icon(Icons.check_circle, color: Colors.green, size: 13),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text('Google Maps Resmi: ${b.mapsUrl}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.green, fontWeight: FontWeight.w600)),
+                                  ),
+                                ],
+                              ),
+                            ],
                             const SizedBox(height: 10),
                             Row(
                               children: [
