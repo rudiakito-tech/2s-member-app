@@ -16,6 +16,11 @@ class BranchItem {
   final double latitude, longitude;
   final bool isActive;
   final int sortOrder;
+  final String photoUrl;
+  final String city;
+  final bool isMainBranch;
+  final String storeArea;
+  final String description;
 
   const BranchItem({
     required this.id,
@@ -27,6 +32,11 @@ class BranchItem {
     required this.longitude,
     this.isActive = true,
     this.sortOrder = 0,
+    this.photoUrl = '',
+    this.city = 'Banjarmasin',
+    this.isMainBranch = false,
+    this.storeArea = '50 m²',
+    this.description = '',
   });
 }
 
