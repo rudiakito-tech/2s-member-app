@@ -90,7 +90,7 @@ class _BranchNavigationPageState extends State<BranchNavigationPage> {
   double? _routeDurationSeconds;
   double? _straightDistanceMeters;
 
-  String _profile = 'driving'; // 'driving', 'cycling', 'walking'
+  String _profile = 'driving';
   bool _loadingGps = false;
   bool _loadingRoute = false;
   bool _liveNavigating = false;
@@ -261,7 +261,6 @@ class _BranchNavigationPageState extends State<BranchNavigationPage> {
   }
 
   Future<void> _openExternalMapNav() async {
-    // Jika link resmi Google Maps sudah diisi oleh Admin, buka langsung link resmi tersebut
     if (widget.branch.mapsUrl.trim().isNotEmpty) {
       final customUri = Uri.parse(widget.branch.mapsUrl.trim());
       if (await canLaunchUrl(customUri)) {
@@ -533,6 +532,197 @@ class _BranchNavigationPageState extends State<BranchNavigationPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// PICKER LOKASI PETA OPENSTREETMAP (UNTUK ADMIN TAMBAH / EDIT CABANG)
+// ============================================================================
+class BranchLocationPickerPage extends StatefulWidget {
+  final LatLng initialPoint;
+  const BranchLocationPickerPage({super.key, required this.initialPoint});
+
+  @override
+  State<BranchLocationPickerPage> createState() => _BranchLocationPickerPageState();
+}
+
+class _BranchLocationPickerPageState extends State<BranchLocationPickerPage> {
+  final MapController _mapCtrl = MapController();
+  final _searchC = TextEditingController();
+  late LatLng _picked;
+  bool _searching = false;
+  List<Map<String, dynamic>> _searchResults = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _picked = widget.initialPoint;
+  }
+
+  @override
+  void dispose() {
+    _searchC.dispose();
+    _mapCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _searchAddress() async {
+    final q = _searchC.text.trim();
+    if (q.isEmpty) return;
+    setState(() => _searching = true);
+    try {
+      final uri = Uri.parse('https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(q)}&format=json&limit=5');
+      final resp = await http.get(uri, headers: {'User-Agent': '2SMemberApp/1.0'}).timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200 && mounted) {
+        final raw = jsonDecode(resp.body) as List;
+        setState(() => _searchResults = raw.cast<Map<String, dynamic>>());
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _searching = false);
+  }
+
+  Future<void> _useMyGps() async {
+    final pos = await _acquireCurrentPosition(context);
+    if (pos != null && mounted) {
+      final pt = LatLng(pos.latitude, pos.longitude);
+      setState(() => _picked = pt);
+      _mapCtrl.move(pt, 16.5);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: JpColors.creamLight,
+        title: const Text('Pilih Titik Lokasi Cabang', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: JpColors.navy)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, _picked),
+            child: const Text('PILIH', style: TextStyle(fontWeight: FontWeight.w900, color: JpColors.orange)),
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapCtrl,
+            options: MapOptions(
+              initialCenter: _picked,
+              initialZoom: 15.0,
+              onTap: (_, latLng) => setState(() {
+                _picked = latLng;
+                _searchResults = [];
+              }),
+            ),
+            children: [
+              TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.member2s.app'),
+              MarkerLayer(
+                markers: [
+                  Marker(point: _picked, width: 48, height: 48, child: const Icon(Icons.location_on, color: Colors.red, size: 44)),
+                ],
+              ),
+              const RichAttributionWidget(attributions: [TextSourceAttribution('© OpenStreetMap contributors')]),
+            ],
+          ),
+          Positioned(
+            top: 10,
+            left: 12,
+            right: 12,
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 8)]),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchC,
+                          onSubmitted: (_) => _searchAddress(),
+                          decoration: const InputDecoration(border: InputBorder.none, hintText: 'Cari nama jalan / kota / area...', hintStyle: TextStyle(fontSize: 13)),
+                        ),
+                      ),
+                      if (_searching)
+                        const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      else
+                        IconButton(onPressed: _searchAddress, icon: const Icon(Icons.search, color: JpColors.orange)),
+                    ],
+                  ),
+                ),
+                if (_searchResults.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 6),
+                    constraints: const BoxConstraints(maxHeight: 190),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 8)]),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _searchResults.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final r = _searchResults[i];
+                        return ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.place, color: JpColors.orange, size: 18),
+                          title: Text((r['display_name'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                          onTap: () {
+                            final pt = LatLng(double.parse(r['lat'].toString()), double.parse(r['lon'].toString()));
+                            setState(() {
+                              _picked = pt;
+                              _searchResults = [];
+                            });
+                            _mapCtrl.move(pt, 16.0);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: 18,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FloatingActionButton.small(
+                    heroTag: 'gps_pick_btn',
+                    backgroundColor: Colors.white,
+                    onPressed: _useMyGps,
+                    child: const Icon(Icons.my_location, color: Color(0xFF1E56A0)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 10)]),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('Tap peta untuk pindahkan pin', style: TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                          Text('${_picked.latitude.toStringAsFixed(6)}, ${_picked.longitude.toStringAsFixed(6)}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: JpColors.navy)),
+                        ]),
+                      ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: JpColors.orange),
+                        onPressed: () => Navigator.pop(context, _picked),
+                        icon: const Icon(Icons.check, size: 17),
+                        label: const Text('Gunakan Titik Ini'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
