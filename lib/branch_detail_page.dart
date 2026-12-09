@@ -16,6 +16,16 @@ class BranchDetailPage extends StatelessWidget {
   LatLng get _point => LatLng(branch.latitude, branch.longitude);
 
   Future<void> _openGoogleMaps() async {
+    // 1. Prioritaskan Link Resmi Google Maps Toko Terdaftar jika sudah diisi Admin
+    if (branch.mapsUrl.trim().isNotEmpty) {
+      final customUri = Uri.parse(branch.mapsUrl.trim());
+      if (await canLaunchUrl(customUri)) {
+        await launchUrl(customUri, mode: LaunchMode.externalApplication);
+        return;
+      }
+    }
+
+    // 2. Fallback ke koordinat peta jika link belum diisi
     final lat = branch.latitude;
     final lng = branch.longitude;
     final geoUri = Uri.parse('geo:$lat,$lng?q=$lat,$lng(${Uri.encodeComponent(branch.name)})');
@@ -28,11 +38,15 @@ class BranchDetailPage extends StatelessWidget {
   }
 
   Future<void> _shareBranch() async {
+    final mapsLink = branch.mapsUrl.trim().isNotEmpty
+        ? branch.mapsUrl.trim()
+        : 'https://www.google.com/maps/search/?api=1&query=${branch.latitude},${branch.longitude}';
+
     final text = '*${branch.name} — 2S Service HP & Komputer*\n\n'
         '📍 Alamat: ${branch.address}\n'
         '🕒 Jam Buka: ${branch.hours}\n'
         '📞 Kontak WA: ${branch.phone}\n'
-        '🗺️ Peta Lokasi: https://www.google.com/maps/search/?api=1&query=${branch.latitude},${branch.longitude}';
+        '🗺️ Peta Google Maps: $mapsLink';
     await SharePlus.instance.share(ShareParams(text: text));
   }
 
@@ -300,7 +314,7 @@ class BranchDetailPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
 
-                    // TOMBOL RUTE LANGSUNG (ORANYE GLOSSY KE PETA RUTE OSRM)
+                    // TOMBOL RUTE LANGSUNG
                     JpOrangeButton(
                       label: 'Rute Langsung',
                       icon: Icons.navigation_rounded,
