@@ -191,6 +191,7 @@ class _ServiceNotaPageState extends State<ServiceNotaPage> {
   Widget build(BuildContext context) {
     final s = widget.order;
     final ctrl = widget.ctrl;
+    final isAdmin = ctrl.canUseAdmin;
     final costText = (s.isCostConfirmed && s.totalCost > 0) ? ctrl.formatRupiah(s.totalCost) : 'Belum dikonfirmasi';
     final warranties = s.warrantyItems.isNotEmpty
         ? s.warrantyItems
@@ -209,9 +210,41 @@ class _ServiceNotaPageState extends State<ServiceNotaPage> {
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
                 child: Row(
                   children: [
-                    CircleAvatar(radius: 18, backgroundColor: Colors.white.withValues(alpha: 0.9), child: IconButton(padding: EdgeInsets.zero, icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy), onPressed: () => Navigator.pop(context))),
-                    const Expanded(child: Text('Nota Service', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy))),
-                    CircleAvatar(radius: 18, backgroundColor: Colors.white.withValues(alpha: 0.9), child: IconButton(padding: EdgeInsets.zero, tooltip: 'Cetak Thermal', icon: const Icon(Icons.print_outlined, size: 18, color: JpColors.navy), onPressed: _showThermalSizePickerAndPrint)),
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Colors.white.withValues(alpha: 0.9),
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ),
+                    const Expanded(
+                      child: Text('Nota Service', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                    ),
+                    // HANYA ADMIN YANG DAPAT IKON CETAK THERMAL DI APPBAR, PELANGGAN DAPAT TOMBOL BAGIKAN
+                    if (isAdmin)
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Colors.white.withValues(alpha: 0.9),
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          tooltip: 'Cetak Thermal (Admin)',
+                          icon: const Icon(Icons.print_outlined, size: 18, color: JpColors.navy),
+                          onPressed: _showThermalSizePickerAndPrint,
+                        ),
+                      )
+                    else
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Colors.white.withValues(alpha: 0.9),
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          tooltip: 'Bagikan Nota',
+                          icon: const Icon(Icons.share_outlined, size: 18, color: JpColors.navy),
+                          onPressed: _busyImage ? null : _shareNotaAsPng,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -219,7 +252,7 @@ class _ServiceNotaPageState extends State<ServiceNotaPage> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
                   children: [
-                    // AREA YANG DI-RENDER JADI GAMBAR PNG SAAT DOWNLOAD / BAGIKAN
+                    // AREA NOTA YANG DIRENDER MENJADI GAMBAR PNG
                     RepaintBoundary(
                       key: _notaKey,
                       child: Container(
@@ -318,6 +351,8 @@ class _ServiceNotaPageState extends State<ServiceNotaPage> {
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    // TOMBOL UNDUH GAMBAR PNG (BERLAKU UNTUK SEMUA)
                     JpOrangeButton(
                       label: _busyImage ? 'Memproses Gambar...' : 'Unduh Nota (Gambar PNG)',
                       icon: Icons.download_rounded,
@@ -325,31 +360,51 @@ class _ServiceNotaPageState extends State<ServiceNotaPage> {
                       onTap: _busyImage ? null : _downloadNotaAsPng,
                     ),
                     const SizedBox(height: 10),
-                    Row(children: [
-                      Expanded(
-                        child: SizedBox(
-                          height: 44,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.94), foregroundColor: JpColors.navy, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22))),
-                            onPressed: _busyImage ? null : _shareNotaAsPng,
-                            icon: const Icon(Icons.share, size: 17),
-                            label: const Text('Bagikan Gambar', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+
+                    // KONDISI TOMBOL BAWAH:
+                    // ADMIN: BISA BAGIKAN GAMBAR & CETAK THERMAL
+                    // PELANGGAN: HANYA TOMBOL BAGIKAN GAMBAR NOTA
+                    if (isAdmin)
+                      Row(children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 44,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.94), foregroundColor: JpColors.navy, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22))),
+                              onPressed: _busyImage ? null : _shareNotaAsPng,
+                              icon: const Icon(Icons.share, size: 17),
+                              label: const Text('Bagikan Gambar', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: SizedBox(
-                          height: 44,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.94), foregroundColor: JpColors.navy, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22))),
-                            onPressed: _showThermalSizePickerAndPrint,
-                            icon: const Icon(Icons.print, size: 17),
-                            label: const Text('Cetak Thermal', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: SizedBox(
+                            height: 44,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.94), foregroundColor: JpColors.navy, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22))),
+                              onPressed: _showThermalSizePickerAndPrint,
+                              icon: const Icon(Icons.print, size: 17),
+                              label: const Text('Cetak Thermal', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                            ),
                           ),
                         ),
+                      ])
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.white.withValues(alpha: 0.94),
+                            foregroundColor: JpColors.navy,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                          ),
+                          onPressed: _busyImage ? null : _shareNotaAsPng,
+                          icon: const Icon(Icons.share, size: 17),
+                          label: const Text('Bagikan Gambar Nota', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                        ),
                       ),
-                    ]),
                   ],
                 ),
               ),
@@ -403,4 +458,3 @@ class _BarcodeVisualPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _BarcodeVisualPainter oldDelegate) => oldDelegate.seed != seed;
 }
-// AKHIR FILE service_nota_page.dart
