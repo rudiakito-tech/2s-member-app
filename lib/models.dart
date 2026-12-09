@@ -21,6 +21,7 @@ class BranchItem {
   final bool isMainBranch;
   final String storeArea;
   final String description;
+  final String mapsUrl; // Link Google Maps resmi terdaftar (https://maps.app.goo.gl/...)
 
   const BranchItem({
     required this.id,
@@ -37,6 +38,7 @@ class BranchItem {
     this.isMainBranch = false,
     this.storeArea = '50 m²',
     this.description = '',
+    this.mapsUrl = '',
   });
 }
 
