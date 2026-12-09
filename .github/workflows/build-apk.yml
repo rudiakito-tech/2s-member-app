@@ -42,6 +42,12 @@ jobs:
           if ! grep -q "android.permission.INTERNET" android/app/src/main/AndroidManifest.xml; then
             sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
           fi
+          if ! grep -q "android.permission.ACCESS_FINE_LOCATION" android/app/src/main/AndroidManifest.xml; then
+            sed -i 's/<application/<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          fi
+          if ! grep -q "android.permission.ACCESS_COARSE_LOCATION" android/app/src/main/AndroidManifest.xml; then
+            sed -i 's/<application/<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          fi
           sed -i 's/android:label="member_2s"/android:label="2S Member"/g' android/app/src/main/AndroidManifest.xml
           if [ -f "android/app/build.gradle.kts" ]; then
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts
@@ -156,6 +162,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Run unit tests
+        run: flutter test test/loyalty_engine_test.dart
+
       - name: Build Release APK
         run: flutter build apk --release
 
@@ -178,3 +187,4 @@ jobs:
         with:
           name: Sliced-PNG-Preview
           path: assets/images/
+          
