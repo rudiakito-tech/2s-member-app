@@ -11,6 +11,25 @@ class SplashConfig {
       );
 }
 
+class BranchItem {
+  final String id, name, address, phone, hours;
+  final double latitude, longitude;
+  final bool isActive;
+  final int sortOrder;
+
+  const BranchItem({
+    required this.id,
+    required this.name,
+    required this.address,
+    required this.phone,
+    required this.hours,
+    required this.latitude,
+    required this.longitude,
+    this.isActive = true,
+    this.sortOrder = 0,
+  });
+}
+
 class PromoBannerItem {
   final String id, title, subtitle, description, tag, imageUrl, terms, validUntil, actionType, actionLabel, actionTarget;
   final bool isActive;
