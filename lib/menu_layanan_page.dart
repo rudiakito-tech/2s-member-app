@@ -1,4 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'admin_branches_page.dart';
+import 'app_config.dart';
+import 'branch_map_page.dart';
+import 'data_store.dart';
 import 'jp_theme_widgets.dart';
 
 class ServiceMenuItem {
@@ -122,8 +129,8 @@ class AllServicesMenuPage extends StatelessWidget {
     ];
 
     final events = [
-      {'title': 'Event Check-in 7 Hari Beruntun', 'date': 'Berlangsung Bulan Ini', 'desc': 'Selesaikan streak 7 hari dan klaim bonus poin ekstra untuk tukar aksesoris Store.'},
-      {'title': 'Turnamen Spin & Win Akhir Pekan', 'date': 'Setiap Sabtu - Minggu', 'desc': 'Kesempatan menang voucher potongan Store Rp 15.000 & ratusan poin gratis.'},
+      {'title': 'Event Check-in Senin–Minggu', 'date': 'Reset Setiap Senin WITA', 'desc': 'Selesaikan streak check-in beruntun Senin sampai Minggu untuk total 310 Member Poin.'},
+      {'title': 'Turnamen Spin & Win Akhir Pekan', 'date': 'Setiap Sabtu - Minggu', 'desc': 'Kesempatan menang voucher potongan Store Rp 15.000 & Game Coin gratis.'},
     ];
 
     return Scaffold(
@@ -240,11 +247,13 @@ class AllServicesMenuPage extends StatelessWidget {
   }
 }
 
-class BranchesTemplatePage extends StatelessWidget {
+class BranchesTemplatePage extends StatefulWidget {
+  final AppDataController? ctrl;
   final Color bgColor, primaryColor, cardColor, borderColor, textDark, textMuted;
 
   const BranchesTemplatePage({
     super.key,
+    this.ctrl,
     this.bgColor = JpColors.creamBg,
     this.primaryColor = JpColors.orange,
     this.cardColor = Colors.white,
@@ -254,47 +263,202 @@ class BranchesTemplatePage extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final branches = [
-      {'name': '2S Service Handphone - Cabang Pusat', 'addr': 'Jl. Contoh Alamat Toko No. 12', 'hours': '09:00 - 21:00 • Buka Setiap Hari'},
-      {'name': '2S Service Handphone - Cabang 2', 'addr': 'Jl. Contoh Cabang Kedua No. 45', 'hours': '10:00 - 21:00 • Buka Setiap Hari'},
-    ];
+  State<BranchesTemplatePage> createState() => _BranchesTemplatePageState();
+}
 
-    return Scaffold(
-      appBar: AppBar(backgroundColor: JpColors.creamLight, title: Text('Lokasi Cabang 2S', style: TextStyle(fontWeight: FontWeight.w800, color: textDark, fontSize: 17))),
-      body: JpBackdrop(
-        topFuji: false,
-        bottomFuji: true,
-        child: ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: branches.length,
-          itemBuilder: (_, i) {
-            final b = branches[i];
+class _BranchesTemplatePageState extends State<BranchesTemplatePage> {
+  LatLng? _userPt;
+  bool _loadingGps = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tryReadExistingGps();
+  }
+
+  Future<void> _tryReadExistingGps() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.whileInUse || perm == LocationPermission.always) {
+        final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium));
+        if (mounted) setState(() => _userPt = LatLng(pos.latitude, pos.longitude));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _requestAndMeasureGps() async {
+    setState(() => _loadingGps = true);
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Aktifkan GPS HP Anda terlebih dahulu.')));
+        setState(() => _loadingGps = false);
+        return;
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Izin lokasi ditolak.')));
+        setState(() => _loadingGps = false);
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
+      if (mounted) setState(() => _userPt = LatLng(pos.latitude, pos.longitude));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal membaca GPS: $e')));
+    } finally {
+      if (mounted) setState(() => _loadingGps = false);
+    }
+  }
+
+  List<BranchItem> _resolveBranches() {
+    final live = widget.ctrl?.branches.where((b) => b.isActive).toList() ?? [];
+    if (live.isNotEmpty) return live;
+    return [
+      const BranchItem(
+        id: 'default_1',
+        name: '2S Service Handphone - Cabang Pusat',
+        address: 'Jl. Contoh Alamat Toko No. 12',
+        phone: AppConfig.businessWaNumber,
+        hours: '09:00 - 21:00 • Buka Setiap Hari',
+        latitude: -5.147665,
+        longitude: 119.432732,
+        sortOrder: 1,
+      ),
+      const BranchItem(
+        id: 'default_2',
+        name: '2S Service Handphone - Cabang 2',
+        address: 'Jl. Contoh Cabang Kedua No. 45',
+        phone: AppConfig.businessWaNumber,
+        hours: '10:00 - 21:00 • Buka Setiap Hari',
+        latitude: -5.158900,
+        longitude: 119.445100,
+        sortOrder: 2,
+      ),
+    ];
+  }
+
+  Future<void> _openWaBranch(BranchItem b) async {
+    final phone = widget.ctrl != null ? widget.ctrl!.normalizePhone(b.phone) : b.phone.replaceAll(RegExp(r'\D'), '');
+    if (phone.length < 9) return;
+    final msg = 'Halo Admin ${b.name}, saya ingin bertanya mengenai layanan service HP.';
+    await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(msg)}'), mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAdmin = widget.ctrl != null && widget.ctrl!.isAdminMode && widget.ctrl!.canUseAdmin;
+
+    Widget buildBody() {
+      final list = List<BranchItem>.from(_resolveBranches());
+      if (_userPt != null) {
+        const distCalc = Distance();
+        list.sort((a, b) {
+          final da = distCalc.as(LengthUnit.Meter, _userPt!, LatLng(a.latitude, a.longitude));
+          final db = distCalc.as(LengthUnit.Meter, _userPt!, LatLng(b.latitude, b.longitude));
+          return da.compareTo(db);
+        });
+      }
+
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _userPt == null ? 'Aktifkan GPS untuk melihat jarak ke cabang terdekat' : 'Diurutkan dari cabang terdekat dengan Anda',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: widget.textMuted),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(backgroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                onPressed: _loadingGps ? null : _requestAndMeasureGps,
+                icon: _loadingGps ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.my_location, size: 16, color: Color(0xFF1E56A0)),
+                label: Text(_userPt == null ? 'Cek Jarak' : 'Perbarui', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...list.map((b) {
+            final distMeters = _userPt != null
+                ? const Distance().as(LengthUnit.Meter, _userPt!, LatLng(b.latitude, b.longitude)).toDouble()
+                : null;
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.96), borderRadius: BorderRadius.circular(18), border: Border.all(color: borderColor)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  CircleAvatar(backgroundColor: primaryColor.withValues(alpha: 0.14), child: Icon(Icons.store_mall_directory, color: primaryColor)),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(b['name']!, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: textDark))),
-                ]),
-                const SizedBox(height: 10),
-                Text(b['addr']!, style: TextStyle(fontSize: 13, color: textDark)),
-                Text(b['hours']!, style: TextStyle(fontSize: 12, color: primaryColor, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: OutlinedButton.icon(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Template tombol Google Maps'))), icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Buka Peta'))),
-                  const SizedBox(width: 10),
-                  Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: primaryColor), onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Template tombol Chat Cabang'))), icon: const Icon(Icons.chat_outlined, size: 18), label: const Text('Chat WA'))),
-                ]),
-              ]),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.96), borderRadius: BorderRadius.circular(18), border: Border.all(color: widget.borderColor), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(backgroundColor: widget.primaryColor.withValues(alpha: 0.14), child: Icon(Icons.store_mall_directory, color: widget.primaryColor)),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(b.name, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: widget.textDark))),
+                      if (distMeters != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(color: const Color(0xFFEAF3FF), borderRadius: BorderRadius.circular(10)),
+                          child: Text(formatDistanceLabel(distMeters), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFF1E56A0))),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(b.address, style: TextStyle(fontSize: 13, color: widget.textDark)),
+                  const SizedBox(height: 2),
+                  Text(b.hours, style: TextStyle(fontSize: 12, color: widget.primaryColor, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchNavigationPage(branch: b, ctrl: widget.ctrl))),
+                          icon: const Icon(Icons.alt_route, size: 18, color: Color(0xFF1E56A0)),
+                          label: const Text('Peta & Rute', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: widget.primaryColor),
+                          onPressed: () => _openWaBranch(b),
+                          icon: const Icon(Icons.chat_outlined, size: 18),
+                          label: const Text('Chat WA', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             );
-          },
-        ),
+          }),
+        ],
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: JpColors.creamLight,
+        title: Text('Lokasi Cabang 2S', style: TextStyle(fontWeight: FontWeight.w800, color: widget.textDark, fontSize: 17)),
+        actions: [
+          if (isAdmin)
+            TextButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminBranchesPage(ctrl: widget.ctrl!))),
+              icon: const Icon(Icons.edit_location_alt, size: 18, color: JpColors.orange),
+              label: const Text('Kelola', style: TextStyle(fontWeight: FontWeight.bold, color: JpColors.orange)),
+            ),
+        ],
+      ),
+      body: JpBackdrop(
+        topFuji: false,
+        bottomFuji: true,
+        child: widget.ctrl != null
+            ? ListenableBuilder(listenable: widget.ctrl!, builder: (_, __) => buildBody())
+            : buildBody(),
       ),
     );
   }
 }
-// AKHIR FILE menu_layanan_page.dart
