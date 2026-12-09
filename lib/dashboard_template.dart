@@ -188,35 +188,53 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
+  // BOTTOM NAVIGATION BAR: DILENGKAPI SAFEAREA ADAPTIF AGAR TIDAK NABRAK NAVIGASI BAWAAN HP
   Widget _buildBottomBar() {
     return Container(
-      height: 68,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(color: Colors.white, border: const Border(top: BorderSide(color: DashTheme.border, width: 1.2)), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, -3))]),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _navItem(Icons.home_outlined, Icons.home_rounded, 'Beranda', _navIndex == 0, () => setState(() => _navIndex = 0)),
-          _navItem(Icons.build_outlined, Icons.build_rounded, 'Service', false, () => _handleMenuTap('service')),
-          GestureDetector(
-            onTap: _onCenter2STap,
-            child: Container(
-              width: 56, height: 56,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(colors: [Color(0xFFFFE066), Color(0xFFFFB300), Color(0xFFFF7A00)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
-                border: Border.all(color: Colors.white, width: 2.5),
-                boxShadow: [BoxShadow(color: JpColors.orange.withValues(alpha: 0.4), blurRadius: 10, offset: const Offset(0, 3))],
-              ),
-              child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(Icons.workspace_premium, color: DashTheme.textDark, size: 16),
-                Text('2S', style: TextStyle(color: DashTheme.textDark, fontWeight: FontWeight.w900, fontSize: 13.5, height: 1.0)),
-              ]),
-            ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(top: BorderSide(color: DashTheme.border, width: 1.2)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, -3),
           ),
-          _navItem(Icons.confirmation_number_outlined, Icons.confirmation_number_rounded, 'Voucher', _navIndex == 1, () => setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; })),
-          _navItem(Icons.person_outline_rounded, Icons.person_rounded, 'Profil', _navIndex == 2, () => setState(() => _navIndex = 2)),
         ],
+      ),
+      child: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: Container(
+          height: 64,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _navItem(Icons.home_outlined, Icons.home_rounded, 'Beranda', _navIndex == 0, () => setState(() => _navIndex = 0)),
+              _navItem(Icons.build_outlined, Icons.build_rounded, 'Service', false, () => _handleMenuTap('service')),
+              GestureDetector(
+                onTap: _onCenter2STap,
+                child: Container(
+                  width: 54, height: 54,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(colors: [Color(0xFFFFE066), Color(0xFFFFB300), Color(0xFFFF7A00)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+                    border: Border.all(color: Colors.white, width: 2.5),
+                    boxShadow: [BoxShadow(color: JpColors.orange.withValues(alpha: 0.4), blurRadius: 10, offset: const Offset(0, 3))],
+                  ),
+                  child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(Icons.workspace_premium, color: DashTheme.textDark, size: 16),
+                    Text('2S', style: TextStyle(color: DashTheme.textDark, fontWeight: FontWeight.w900, fontSize: 13.5, height: 1.0)),
+                  ]),
+                ),
+              ),
+              _navItem(Icons.confirmation_number_outlined, Icons.confirmation_number_rounded, 'Voucher', _navIndex == 1, () => setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; })),
+              _navItem(Icons.person_outline_rounded, Icons.person_rounded, 'Profil', _navIndex == 2, () => setState(() => _navIndex = 2)),
+            ],
+          ),
+        ),
       ),
     );
   }
