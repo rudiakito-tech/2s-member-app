@@ -21,7 +21,7 @@ class BranchItem {
   final bool isMainBranch;
   final String storeArea;
   final String description;
-  final String mapsUrl; // Link Google Maps resmi terdaftar (https://maps.app.goo.gl/...)
+  final String mapsUrl;
 
   const BranchItem({
     required this.id,
@@ -40,6 +40,44 @@ class BranchItem {
     this.description = '',
     this.mapsUrl = '',
   });
+}
+
+class AffiliateWithdrawal {
+  final String id;
+  final String withdrawalNo;
+  final String userId;
+  final String userName;
+  final String userPhone;
+  final int amount; // dalam Rupiah
+  final String paymentMethod; // DANA, GoPay, ShopeePay, BCA, BRI, dll.
+  final String accountNumber; // No HP E-wallet atau No Rekening
+  final String accountHolderName; // Nama pemilik rekening
+  final String status; // 'Menunggu', 'Diproses', 'Selesai', 'Ditolak'
+  final String adminNote;
+  final String proofPhotoUrl;
+  final DateTime createdAt;
+  final DateTime? processedAt;
+
+  const AffiliateWithdrawal({
+    required this.id,
+    required this.withdrawalNo,
+    required this.userId,
+    required this.userName,
+    required this.userPhone,
+    required this.amount,
+    required this.paymentMethod,
+    required this.accountNumber,
+    required this.accountHolderName,
+    required this.status,
+    this.adminNote = '',
+    this.proofPhotoUrl = '',
+    required this.createdAt,
+    this.processedAt,
+  });
+
+  bool get isPending => status == 'Menunggu';
+  bool get isCompleted => status == 'Selesai';
+  bool get isRejected => status == 'Ditolak';
 }
 
 class PromoBannerItem {
@@ -85,6 +123,8 @@ class MemberUser {
   String birthDate, city, gender, referredBy, lastCheckInDateKey, lastSpinDateKey;
   bool isEmailVerified, isWaVerified, emailMissionClaimed, profileCompleted, firstReferralRewarded;
   int points, gameCoins, checkInStreak, totalCheckIns, extraGameStoreDiscount;
+  int affiliateBalance; // Saldo komisi siap tarik (Rp)
+  int totalAffiliateWithdrawn; // Total komisi yang sudah pernah ditarik (Rp)
   DateTime? lastCheckInDate, lastSpinDate;
   List<String> claimedDailyMissions;
 
@@ -99,6 +139,8 @@ class MemberUser {
     this.emailMissionClaimed = false,
     this.points = 150,
     this.gameCoins = 100,
+    this.affiliateBalance = 0,
+    this.totalAffiliateWithdrawn = 0,
     required this.referralCode,
     this.checkInStreak = 0,
     this.totalCheckIns = 0,
