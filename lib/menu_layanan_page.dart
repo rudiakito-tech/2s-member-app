@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'admin_branches_page.dart';
 import 'app_config.dart';
+import 'branch_detail_page.dart';
 import 'branch_map_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
@@ -37,7 +38,6 @@ class ServiceMenuCatalog {
     ServiceMenuItem(id: 'point_saya', label: 'Point Saya', icon: Icons.stars_rounded, color: Color(0xFF10B981)),
   ];
 
-  // 4 Shortcut Utama Dashboard (+1 "Lainnya" = 5)
   static List<ServiceMenuItem> get homeFeatured4 => [
         allMenus[0], // Service
         allMenus[6], // Voucher
@@ -47,10 +47,7 @@ class ServiceMenuCatalog {
 }
 
 class ServiceMenuGrid5 extends StatelessWidget {
-  final Color primaryColor;
-  final Color cardColor;
-  final Color borderColor;
-  final Color textDark;
+  final Color primaryColor, cardColor, borderColor, textDark;
   final void Function(String menuId) onSelectMenu;
 
   const ServiceMenuGrid5({
@@ -247,6 +244,9 @@ class AllServicesMenuPage extends StatelessWidget {
   }
 }
 
+// ============================================================================
+// HALAMAN CABANG KAMI (SESUAI GAMBAR KIRI)
+// ============================================================================
 class BranchesTemplatePage extends StatefulWidget {
   final AppDataController? ctrl;
   final Color bgColor, primaryColor, cardColor, borderColor, textDark, textMuted;
@@ -267,6 +267,9 @@ class BranchesTemplatePage extends StatefulWidget {
 }
 
 class _BranchesTemplatePageState extends State<BranchesTemplatePage> {
+  final TextEditingController _searchC = TextEditingController();
+  String _searchQuery = '';
+  String _selectedCity = 'Semua';
   LatLng? _userPt;
   bool _loadingGps = false;
 
@@ -274,6 +277,12 @@ class _BranchesTemplatePageState extends State<BranchesTemplatePage> {
   void initState() {
     super.initState();
     _tryReadExistingGps();
+  }
+
+  @override
+  void dispose() {
+    _searchC.dispose();
+    super.dispose();
   }
 
   Future<void> _tryReadExistingGps() async {
@@ -287,63 +296,53 @@ class _BranchesTemplatePageState extends State<BranchesTemplatePage> {
     } catch (_) {}
   }
 
-  Future<void> _requestAndMeasureGps() async {
-    setState(() => _loadingGps = true);
-    try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Aktifkan GPS HP Anda terlebih dahulu.')));
-        setState(() => _loadingGps = false);
-        return;
-      }
-      var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
-      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Izin lokasi ditolak.')));
-        setState(() => _loadingGps = false);
-        return;
-      }
-      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
-      if (mounted) setState(() => _userPt = LatLng(pos.latitude, pos.longitude));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal membaca GPS: $e')));
-    } finally {
-      if (mounted) setState(() => _loadingGps = false);
-    }
-  }
-
   List<BranchItem> _resolveBranches() {
     final live = widget.ctrl?.branches.where((b) => b.isActive).toList() ?? [];
     if (live.isNotEmpty) return live;
     return [
       const BranchItem(
         id: 'default_1',
-        name: '2S Service Handphone - Cabang Pusat',
-        address: 'Jl. Contoh Alamat Toko No. 12',
+        name: 'Saka Permai',
+        address: 'Jl. Saka Permai, Seberang Gg. Rindu No.10, Banjarmasin Selatan',
         phone: AppConfig.businessWaNumber,
-        hours: '09:00 - 21:00 • Buka Setiap Hari',
-        latitude: -5.147665,
-        longitude: 119.432732,
+        hours: '08.00 - 22.00 WITA',
+        latitude: -3.324200,
+        longitude: 114.588900,
+        city: 'Banjarmasin',
+        isMainBranch: true,
+        storeArea: '50 m²',
+        description: '2S Member Service Saka Permai hadir untuk memberikan layanan service handphone dan komputer dengan cepat, profesional dan bergaransi.',
         sortOrder: 1,
       ),
       const BranchItem(
         id: 'default_2',
-        name: '2S Service Handphone - Cabang 2',
-        address: 'Jl. Contoh Cabang Kedua No. 45',
+        name: 'HKSN',
+        address: 'Jl. HKSN No.43 RT.17/RW.12 Bangunan, Banjarmasin Utara',
         phone: AppConfig.businessWaNumber,
-        hours: '10:00 - 21:00 • Buka Setiap Hari',
-        latitude: -5.158900,
-        longitude: 119.445100,
+        hours: '08.00 - 22.00 WITA',
+        latitude: -3.298500,
+        longitude: 114.591200,
+        city: 'Banjarmasin',
+        isMainBranch: false,
+        storeArea: '45 m²',
+        description: '2S Member Cabang HKSN melayani pergantian LCD, baterai, software, dan perbaikan mesin bergaransi.',
         sortOrder: 2,
       ),
+      const BranchItem(
+        id: 'default_3',
+        name: 'Berangas Barat',
+        address: 'Jl. Berangas Barat, Alalak, Barito Kuala',
+        phone: AppConfig.businessWaNumber,
+        hours: '08.30 - 21.30 WITA',
+        latitude: -3.279800,
+        longitude: 114.575600,
+        city: 'Barito Kuala',
+        isMainBranch: false,
+        storeArea: '40 m²',
+        description: '2S Member Berangas Barat siap melayani konsultasi kerusakan dan service cepat untuk seluruh warga Alalak dan sekitarnya.',
+        sortOrder: 3,
+      ),
     ];
-  }
-
-  Future<void> _openWaBranch(BranchItem b) async {
-    final phone = widget.ctrl != null ? widget.ctrl!.normalizePhone(b.phone) : b.phone.replaceAll(RegExp(r'\D'), '');
-    if (phone.length < 9) return;
-    final msg = 'Halo Admin ${b.name}, saya ingin bertanya mengenai layanan service HP.';
-    await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(msg)}'), mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -351,10 +350,27 @@ class _BranchesTemplatePageState extends State<BranchesTemplatePage> {
     final isAdmin = widget.ctrl != null && widget.ctrl!.isAdminMode && widget.ctrl!.canUseAdmin;
 
     Widget buildBody() {
-      final list = List<BranchItem>.from(_resolveBranches());
+      final allList = _resolveBranches();
+
+      // KUMPULKAN DAFTAR KOTA SECARA DINAMIS
+      final cities = {'Semua', ...allList.map((b) => b.city).where((c) => c.isNotEmpty)};
+
+      // FILTER BERDASARKAN KOTA & PENCARIAN
+      final filtered = allList.where((b) {
+        if (_selectedCity != 'Semua' && b.city.toLowerCase() != _selectedCity.toLowerCase()) {
+          return false;
+        }
+        if (_searchQuery.isNotEmpty) {
+          final q = _searchQuery.toLowerCase();
+          return b.name.toLowerCase().contains(q) || b.address.toLowerCase().contains(q) || b.city.toLowerCase().contains(q);
+        }
+        return true;
+      }).toList();
+
+      // URUTKAN BERDASARKAN JARAK GPS JIKA ADA
       if (_userPt != null) {
         const distCalc = Distance();
-        list.sort((a, b) {
+        filtered.sort((a, b) {
           final da = distCalc.as(LengthUnit.Meter, _userPt!, LatLng(a.latitude, a.longitude));
           final db = distCalc.as(LengthUnit.Meter, _userPt!, LatLng(b.latitude, b.longitude));
           return da.compareTo(db);
@@ -362,102 +378,281 @@ class _BranchesTemplatePageState extends State<BranchesTemplatePage> {
       }
 
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
+          // HEADER JUDUL DENGAN LOGO SAKURA
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  _userPt == null ? 'Aktifkan GPS untuk melihat jarak ke cabang terdekat' : 'Diurutkan dari cabang terdekat dengan Anda',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: widget.textMuted),
-                ),
-              ),
+              const Icon(Icons.location_on, color: Color(0xFFD97706), size: 28),
               const SizedBox(width: 8),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(backgroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
-                onPressed: _loadingGps ? null : _requestAndMeasureGps,
-                icon: _loadingGps ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.my_location, size: 16, color: Color(0xFF1E56A0)),
-                label: Text(_userPt == null ? 'Cek Jarak' : 'Perbarui', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text('Cabang Kami', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                    SizedBox(height: 2),
+                    Text('Temukan lokasi toko 2S Member terdekat di kotamu', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
+                  ],
+                ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          ...list.map((b) {
-            final distMeters = _userPt != null
-                ? const Distance().as(LengthUnit.Meter, _userPt!, LatLng(b.latitude, b.longitude)).toDouble()
-                : null;
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.96), borderRadius: BorderRadius.circular(18), border: Border.all(color: widget.borderColor), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(backgroundColor: widget.primaryColor.withValues(alpha: 0.14), child: Icon(Icons.store_mall_directory, color: widget.primaryColor)),
-                      const SizedBox(width: 12),
-                      Expanded(child: Text(b.name, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: widget.textDark))),
-                      if (distMeters != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(color: const Color(0xFFEAF3FF), borderRadius: BorderRadius.circular(10)),
-                          child: Text(formatDistanceLabel(distMeters), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFF1E56A0))),
-                        ),
-                    ],
+
+          // SEARCH BAR "Cari cabang..."
+          Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFFEBDCCB), width: 1.2),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 6, offset: const Offset(0, 2)),
+              ],
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.search, color: JpColors.navyMuted, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _searchC,
+                    onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                    style: const TextStyle(fontSize: 13, color: JpColors.navy),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      hintText: 'Cari cabang...',
+                      hintStyle: TextStyle(fontSize: 12.5, color: JpColors.navyMuted),
+                    ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(b.address, style: TextStyle(fontSize: 13, color: widget.textDark)),
-                  const SizedBox(height: 2),
-                  Text(b.hours, style: TextStyle(fontSize: 12, color: widget.primaryColor, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchNavigationPage(branch: b, ctrl: widget.ctrl))),
-                          icon: const Icon(Icons.alt_route, size: 18, color: Color(0xFF1E56A0)),
-                          label: const Text('Peta & Rute', style: TextStyle(fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(backgroundColor: widget.primaryColor),
-                          onPressed: () => _openWaBranch(b),
-                          icon: const Icon(Icons.chat_outlined, size: 18),
-                          label: const Text('Chat WA', style: TextStyle(fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                    ],
+                ),
+                if (_searchQuery.isNotEmpty)
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 16),
+                    onPressed: () {
+                      _searchC.clear();
+                      setState(() => _searchQuery = '');
+                    },
                   ),
-                ],
-              ),
-            );
-          }),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // FILTER PILLS (Semua, Banjarmasin, Barito Kuala, dll.)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: cities.map((city) {
+                final sel = _selectedCity == city;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GestureDetector(
+                    onTap: () => setState(() => _selectedCity = city),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: sel ? const Color(0xFFE68900) : Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: sel ? const Color(0xFFE68900) : const Color(0xFFEBDCCB), width: 1.2),
+                        boxShadow: sel ? [BoxShadow(color: const Color(0xFFE68900).withValues(alpha: 0.3), blurRadius: 6, offset: const Offset(0, 2))] : null,
+                      ),
+                      child: Text(
+                        city,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: sel ? Colors.white : JpColors.navy),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // LIST KARTU CABANG (SESUAI GAMBAR KIRI)
+          if (filtered.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFF0DFC2))),
+              child: const Center(child: Text('Cabang tidak ditemukan.', style: TextStyle(color: JpColors.navyMuted, fontWeight: FontWeight.bold))),
+            )
+          else
+            ...filtered.map((b) => _branchCard(b)),
         ],
       );
     }
 
     return Scaffold(
+      backgroundColor: JpColors.creamBg,
       appBar: AppBar(
         backgroundColor: JpColors.creamLight,
-        title: Text('Lokasi Cabang 2S', style: TextStyle(fontWeight: FontWeight.w800, color: widget.textDark, fontSize: 17)),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const TwoSMemberLogo(scale: 0.58),
+        centerTitle: true,
         actions: [
+          IconButton(
+            tooltip: 'Ke Beranda',
+            icon: const Icon(Icons.home_outlined, color: JpColors.navy, size: 22),
+            onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
+          ),
           if (isAdmin)
-            TextButton.icon(
+            IconButton(
+              tooltip: 'Kelola Cabang Admin',
+              icon: const Icon(Icons.edit_location_alt, color: JpColors.orange),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminBranchesPage(ctrl: widget.ctrl!))),
-              icon: const Icon(Icons.edit_location_alt, size: 18, color: JpColors.orange),
-              label: const Text('Kelola', style: TextStyle(fontWeight: FontWeight.bold, color: JpColors.orange)),
             ),
         ],
       ),
       body: JpBackdrop(
-        topFuji: false,
+        topFuji: true,
         bottomFuji: true,
-        child: widget.ctrl != null
-            ? ListenableBuilder(listenable: widget.ctrl!, builder: (_, __) => buildBody())
-            : buildBody(),
+        child: widget.ctrl != null ? ListenableBuilder(listenable: widget.ctrl!, builder: (_, __) => buildBody()) : buildBody(),
+      ),
+    );
+  }
+
+  Widget _branchCard(BranchItem b) {
+    final distMeters = _userPt != null
+        ? const Distance().as(LengthUnit.Meter, _userPt!, LatLng(b.latitude, b.longitude)).toDouble()
+        : null;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFF0DFC2), width: 1.3),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3)),
+        ],
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => BranchDetailPage(branch: b, ctrl: widget.ctrl)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // FOTO TOKO THUMBNAIL
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: 78,
+                  height: 78,
+                  color: const Color(0xFF162238),
+                  child: b.photoUrl.isNotEmpty
+                      ? Image.network(
+                          b.photoUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.storefront, color: JpColors.gold, size: 34)),
+                        )
+                      : const Center(child: Icon(Icons.storefront, color: JpColors.gold, size: 34)),
+                ),
+              ),
+              const SizedBox(width: 12),
+
+              // INFO CABANG
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.storefront, size: 16, color: Color(0xFFD97706)),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            b.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy),
+                          ),
+                        ),
+                        if (b.isMainBranch)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(colors: [Color(0xFFFFD54F), Color(0xFFFF9800)]),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.star, size: 10, color: JpColors.navy),
+                                SizedBox(width: 2),
+                                Text('Utama', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.location_on, size: 13, color: Color(0xFFD97706)),
+                        const SizedBox(width: 3),
+                        Expanded(
+                          child: Text(
+                            b.address,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, color: JpColors.navy, height: 1.25),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+
+                    // BADGE JARAK
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF4DC),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.directions_car, size: 12, color: Color(0xFFD97706)),
+                          const SizedBox(width: 4),
+                          Text(
+                            distMeters != null ? '± ${formatDistanceLabel(distMeters)}' : '± Lokasi Toko',
+                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Color(0xFFB45309)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(width: 8),
+
+              // TOMBOL ORANYE BULAT PANAH KANAN
+              Container(
+                width: 32,
+                height: 32,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(colors: [Color(0xFFFFB300), Color(0xFFFF7A00)]),
+                  boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))],
+                ),
+                child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 18),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
