@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'admin_branches_page.dart';
 import 'admin_loyalty_page.dart';
 import 'app_config.dart';
 import 'cloudinary_service.dart';
@@ -993,6 +994,15 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
       children: [
         const Text('Pengaturan & Pemasaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 14),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.edit_location_alt, color: Colors.redAccent),
+            title: const Text('Kelola Lokasi Cabang & Peta', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.branches.length} cabang • OpenStreetMap & Rute'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminBranchesPage(ctrl: ctrl))),
+          ),
+        ),
         Card(
           child: ListTile(
             leading: const Icon(Icons.stars_rounded, color: JpColors.gold),
