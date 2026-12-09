@@ -8,7 +8,6 @@ import 'app_config.dart';
 import 'auth_page.dart';
 import 'checkin_mission_page.dart';
 import 'cloudinary_service.dart';
-import 'create_nota_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
 import 'leaderboard_page.dart';
@@ -19,8 +18,6 @@ import 'promo_page.dart';
 import 'qr_member_widgets.dart';
 import 'service_detail_page.dart';
 import 'service_history_page.dart';
-import 'service_progress_page.dart';
-import 'splash_admin_page.dart';
 
 class DashTheme {
   static const Color bg = JpColors.creamBg;
@@ -88,13 +85,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       );
 
-  void _openCreateNota({String? initialQr}) => Navigator.push(context, MaterialPageRoute(builder: (_) => CreateNotaPage(ctrl: widget.ctrl, initialQrRaw: initialQr, onSendWa: (s) => sendServiceNotaWa(widget.ctrl, s))));
-
-  Future<void> _scanAndOpenNota() async {
-    final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const QrScannerPage()));
-    if (mounted && raw != null) _openCreateNota(initialQr: raw);
-  }
-
   void _onCenter2STap() {
     if (widget.ctrl.isGuest) return _promptLogin('mengakses fitur member 2S');
     final u = widget.ctrl.currentUser!;
@@ -108,6 +98,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
             ListTile(leading: const Icon(Icons.qr_code_2, color: JpColors.navy), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
             ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.emoji_events_rounded, color: JpColors.gold), title: const Text('Peringkat Member 2S'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))); }),
+            ListTile(leading: const Icon(Icons.location_on_outlined, color: Colors.redAccent), title: const Text('Lokasi Cabang & Rute'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.group_add, color: Colors.purple), title: const Text('Program Afiliasi (Komisi 10%)'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.casino, color: Colors.red), title: const Text('Mini Game Spin & Win'), onTap: () { Navigator.pop(ctx); setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); }),
           ]),
@@ -149,7 +140,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       return;
     }
     if (id == 'service') { Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: widget.ctrl))); return; }
-    if (id == 'lokasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage())); return; }
+    if (id == 'lokasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: widget.ctrl))); return; }
     if (id == 'affiliasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); return; }
     if (id == 'checkin_misi') { Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); return; }
     if (id == 'peringkat') { Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))); return; }
@@ -815,6 +806,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       ),
       const SizedBox(height: 10),
       Card(child: ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Kalender bulanan, misi harian & permanen'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))))),
+      Card(child: ListTile(leading: const Icon(Icons.location_on_outlined, color: Colors.redAccent), title: const Text('Lokasi Cabang & Rute Peta', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('OpenStreetMap, jarak GPS & petunjuk arah'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))))),
       Card(child: ListTile(leading: const Icon(Icons.support_agent, color: Colors.green), title: const Text('Bantuan & Aduan', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Hubungi Admin 2S Service via WhatsApp'), trailing: const Icon(Icons.chevron_right), onTap: _openHelpAndComplaintsWa)),
       const SizedBox(height: 10),
       Container(padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16), child: Row(children: [
