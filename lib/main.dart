@@ -69,10 +69,8 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
             onSkipToDashboard: () => setState(() => _skippedToGuest = true),
           );
         } else if (ctrl.canUseAdmin) {
-          // JIKA NOMOR ADMIN LOGIN -> MASUK KE DASHBOARD ADMIN / KASIR PERMANEN
           screen = AdminDashboardShell(key: const ValueKey('admin'), ctrl: ctrl);
         } else {
-          // JIKA PELANGGAN BIASA -> MASUK KE DASHBOARD MEMBER
           screen = MainDashboardShell(key: const ValueKey('main'), ctrl: ctrl);
         }
 
@@ -81,9 +79,39 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
           title: AppConfig.appName,
           theme: ThemeData(
             useMaterial3: true,
+            // Visual density compact agar tombol, input, dan chip lebih proporsional & tidak makan tempat
+            visualDensity: const VisualDensity(horizontal: -0.5, vertical: -0.5),
             scaffoldBackgroundColor: JpColors.creamBg,
             colorScheme: ColorScheme.fromSeed(seedColor: JpColors.orange, primary: JpColors.navy),
+            cardTheme: CardTheme(
+              elevation: 0.5,
+              margin: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            ),
           ),
+          // GLOBAL RESPONSIVE SCALER
+          // Otomatis mengecilkan proporsi UI & teks di HP berlayar compact agar terasa luas & elegan
+          builder: (context, child) {
+            final mediaQuery = MediaQuery.of(context);
+            final width = mediaQuery.size.width;
+
+            // Skala adaptif:
+            // - Layar sangat compact (<360dp): skala 0.88
+            // - Layar compact standar (360 - 390dp): skala 0.91
+            // - Layar sedang (390 - 420dp): skala 0.95
+            // - Layar lebar/tablet (>=420dp): skala 1.0
+            final double targetScale = width < 360
+                ? 0.88
+                : (width < 390 ? 0.91 : (width < 420 ? 0.95 : 1.0));
+
+            return MediaQuery(
+              data: mediaQuery.copyWith(
+                // Mengunci skala teks sistem agar tidak over-scale (kebal setting font besar di HP)
+                textScaler: TextScaler.linear(targetScale),
+              ),
+              child: child!,
+            );
+          },
           home: AnimatedSwitcher(duration: const Duration(milliseconds: 350), child: screen),
         );
       },
@@ -278,4 +306,3 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
     );
   }
 }
-// AKHIR FILE main.dart
