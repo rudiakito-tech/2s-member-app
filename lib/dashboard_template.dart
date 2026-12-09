@@ -11,6 +11,7 @@ import 'cloudinary_service.dart';
 import 'create_nota_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
+import 'leaderboard_page.dart';
 import 'menu_layanan_page.dart';
 import 'mission_detail_page.dart';
 import 'point_history_page.dart';
@@ -106,6 +107,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           child: Wrap(children: [
             ListTile(leading: const Icon(Icons.qr_code_2, color: JpColors.navy), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
             ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); }),
+            ListTile(leading: const Icon(Icons.emoji_events_rounded, color: JpColors.gold), title: const Text('Peringkat Member 2S'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.group_add, color: Colors.purple), title: const Text('Program Afiliasi (Komisi 10%)'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.casino, color: Colors.red), title: const Text('Mini Game Spin & Win'), onTap: () { Navigator.pop(ctx); setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); }),
           ]),
@@ -121,39 +123,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     final info = u != null ? ' (Member: ${u.name} - ${u.phone})' : '';
     final text = 'Halo Admin Bantuan & Aduan 2S Service HP$info, saya ingin bertanya atau menyampaikan aduan terkait layanan 2S Member.';
     await launchUrl(Uri.parse('https://wa.me/${AppConfig.businessWaNumber}?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
-  }
-
-  void _showLeaderboardSheet() {
-    showModalBottomSheet(
-      context: context,
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Peringkat Member 2S (Top 10)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: widget.ctrl.leaderboard.length,
-                itemBuilder: (_, i) {
-                  final item = widget.ctrl.leaderboard[i];
-                  return ListTile(
-                    dense: true,
-                    leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}')),
-                    title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('Tier: ${item['tier']}'),
-                    trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber)),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   void _openPointHistory() {
@@ -183,10 +152,10 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     if (id == 'lokasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => const BranchesTemplatePage())); return; }
     if (id == 'affiliasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); return; }
     if (id == 'checkin_misi') { Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); return; }
+    if (id == 'peringkat') { Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))); return; }
     if (id == 'voucher') { setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; }); return; }
     if (id == 'store') { setState(() { _selectedCategory = 'Semua'; _navIndex = 1; }); return; }
     if (id == 'mini_game') { setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); return; }
-    if (id == 'peringkat') { _showLeaderboardSheet(); return; }
     if (id == 'point_saya') { _openPointHistory(); return; }
   }
 
@@ -389,7 +358,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
           const SizedBox(height: 12),
 
-          // KARTU SHORTCUT CHECK-IN & MISI
           GestureDetector(
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
             child: Container(
@@ -827,7 +795,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
       ]),
       const SizedBox(height: 10),
 
-      // LENGKAPI PROFIL (+30 POIN)
       Container(
         padding: const EdgeInsets.all(14),
         decoration: _cardDeco(r: 16),
@@ -900,9 +867,18 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       ),
       const SizedBox(height: 16),
-      const Text('Peringkat Member (Top 10)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          const Text('Peringkat Member (Top 10)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+          GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))),
+            child: const Text('Lihat Top 50 >', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DashTheme.primary)),
+          ),
+        ],
+      ),
       const SizedBox(height: 8),
-      ...List.generate(widget.ctrl.leaderboard.length, (i) {
+      ...List.generate(widget.ctrl.leaderboard.take(10).length, (i) {
         final item = widget.ctrl.leaderboard[i];
         return Card(child: ListTile(dense: true, leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}', style: const TextStyle(color: DashTheme.primary, fontWeight: FontWeight.bold))), title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Tier: ${item['tier']}'), trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber))));
       }),
