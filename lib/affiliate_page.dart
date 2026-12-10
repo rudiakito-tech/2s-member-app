@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'affiliate_wallet_page.dart';
 import 'auth_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
@@ -79,6 +80,11 @@ class _AffiliatePageState extends State<AffiliatePage> {
       ),
     );
     if (err == null) _refInputC.clear();
+  }
+
+  void _openWalletPage() {
+    if (widget.ctrl.isGuest) return _requireLogin();
+    Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliateWalletPage(ctrl: widget.ctrl)));
   }
 
   void _showQrReferralDialog() {
@@ -210,6 +216,7 @@ class _AffiliatePageState extends State<AffiliatePage> {
                 ),
               ],
 
+              // KARTU SUMMARY KOMISI & PENARIKAN (TAP UNTUK BUKA DOMPET / WITHDRAWAL)
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: _creamCard(r: 18),
@@ -218,7 +225,7 @@ class _AffiliatePageState extends State<AffiliatePage> {
                     Expanded(
                       flex: 5,
                       child: GestureDetector(
-                        onTap: _loadStats,
+                        onTap: _openWalletPage,
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                           decoration: BoxDecoration(
@@ -233,7 +240,7 @@ class _AffiliatePageState extends State<AffiliatePage> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Total Penghasilan', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                                    const Text('Total Penghasilan >', style: TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold)),
                                     Text(
                                       _loadingStats ? '...' : widget.ctrl.formatRupiah(_totalCommission),
                                       maxLines: 1,
@@ -253,6 +260,23 @@ class _AffiliatePageState extends State<AffiliatePage> {
                     _statMiniCol(Icons.check_circle, const Color(0xFF2E7D32), '$_successReferral', 'Referral\nBerhasil'),
                     _statMiniCol(Icons.monetization_on, JpColors.gold, widget.ctrl.formatRupiah(_totalCommission), 'Komisi\nDiterima'),
                   ],
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // TOMBOL TARIK SALDO KE EWALLET / BANK
+              SizedBox(
+                width: double.infinity,
+                height: 42,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFF7B1FA2), width: 1.3),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: _openWalletPage,
+                  icon: const Icon(Icons.payments_rounded, color: Color(0xFF7B1FA2), size: 18),
+                  label: const Text('Buka Dompet & Tarik Saldo (DANA, GoPay, Bank) >', style: TextStyle(color: Color(0xFF7B1FA2), fontWeight: FontWeight.w900, fontSize: 12)),
                 ),
               ),
               const SizedBox(height: 10),
@@ -287,7 +311,7 @@ class _AffiliatePageState extends State<AffiliatePage> {
               ),
               const SizedBox(height: 10),
 
-              // MASUKKAN KODE REFERRAL TEMAN (+50 POIN, 1X PER AKUN)
+              // MASUKKAN KODE REFERRAL TEMAN
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: _creamCard(r: 16),
