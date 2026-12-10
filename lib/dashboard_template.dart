@@ -65,8 +65,8 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     super.dispose();
   }
 
-  BoxDecoration _cardDeco({Color? color, Color? border, double r = DashTheme.cardRadius}) => BoxDecoration(
-        color: (color ?? DashTheme.card).withValues(alpha: 0.96),
+  BoxDecoration _cardDeco({Color? color, Color? bg, Color? border, double r = DashTheme.cardRadius}) => BoxDecoration(
+        color: (bg ?? color ?? DashTheme.card).withValues(alpha: 0.96),
         borderRadius: BorderRadius.circular(r),
         border: Border.all(color: border ?? DashTheme.border, width: 1.2),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))],
@@ -274,6 +274,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
+  // BOTTOM NAVIGATION BAR: DILENGKAPI SAFEAREA ADAPTIF AGAR TIDAK NABRAK NAVIGASI BAWAAN HP
   Widget _buildBottomBar() {
     return Container(
       decoration: BoxDecoration(
@@ -634,7 +635,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           // BANNER UTAMA UNTUK MEMBUKA HALAMAN "VOUCHER SAYA" (VOUCHER YANG DIMILIKI USER)
           Container(
             padding: const EdgeInsets.all(14),
-            decoration: _cardDeco(bg: const Color(0xFFFFFBF2), border: const Color(0xFF7B1FA2), r: 16),
+            decoration: _cardDeco(color: const Color(0xFFFFFBF2), border: const Color(0xFF7B1FA2), r: 16),
             child: Row(
               children: [
                 const Icon(Icons.confirmation_number_rounded, color: Color(0xFF7B1FA2), size: 30),
@@ -648,7 +649,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                         ctrl.isGuest
                             ? 'Login untuk melihat voucher diskon milikmu'
                             : '${ctrl.myUserVouchers.where((v) => v.isAvailable).length} voucher tersedia • Siap digunakan',
-                        style: const TextStyle(fontSize: 11.5, color: JpColors.navyMuted),
+                        style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted),
                       ),
                     ],
                   ),
