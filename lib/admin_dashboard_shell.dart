@@ -1,36 +1,18 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'affiliate_page.dart';
+import 'admin_affiliate_page.dart';
+import 'admin_branches_page.dart';
+import 'admin_loyalty_page.dart';
 import 'app_config.dart';
-import 'auth_page.dart';
-import 'checkin_mission_page.dart';
 import 'cloudinary_service.dart';
 import 'create_nota_page.dart';
 import 'data_store.dart';
+import 'dashboard_template.dart' show DashTheme;
 import 'jp_theme_widgets.dart';
-import 'leaderboard_page.dart';
-import 'menu_layanan_page.dart';
-import 'mission_detail_page.dart';
-import 'my_vouchers_page.dart';
-import 'point_history_page.dart';
 import 'promo_page.dart';
 import 'qr_member_widgets.dart';
-import 'service_detail_page.dart';
-import 'service_history_page.dart';
-
-class DashTheme {
-  static const Color bg = JpColors.creamBg;
-  static const Color card = Colors.white;
-  static const Color primary = JpColors.orange;
-  static const Color primarySoft = Color(0xFFFFF4DC);
-  static const Color textDark = JpColors.navy;
-  static const Color textMuted = JpColors.navyMuted;
-  static const Color border = Color(0xFFF0DFC2);
-  static const double cardRadius = 18.0;
-}
+import 'service_progress_page.dart';
+import 'splash_admin_page.dart';
 
 Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
   if (s.customerPhone.startsWith('TEMP-')) return;
@@ -41,889 +23,652 @@ Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
   await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
 }
 
-class MainDashboardShell extends StatefulWidget {
-  final AppDataController ctrl;
-  const MainDashboardShell({super.key, required this.ctrl});
-  @override
-  State<MainDashboardShell> createState() => _MainDashboardShellState();
+class _DailyAuditEntry {
+  final DateTime date;
+  final String title;
+  final String subtitle;
+  final String badge;
+  final Color color;
+  final int amount;
+  final bool isPositive;
+  final String categoryType;
+  final String? ledgerId;
+
+  const _DailyAuditEntry({
+    required this.date,
+    required this.title,
+    required this.subtitle,
+    required this.badge,
+    required this.color,
+    required this.amount,
+    required this.isPositive,
+    required this.categoryType,
+    this.ledgerId,
+  });
 }
 
-class _MainDashboardShellState extends State<MainDashboardShell> {
-  int _navIndex = 0; // 0: Beranda, 1: Voucher/Store, 2: Profil
-  String _selectedCategory = 'Voucher';
-  String _searchQuery = '', _storeQuery = '';
-  double _spinTurns = 0;
-  bool _uploadingAvatar = false, _verifyingGoogle = false, _spinning = false, _checkingIn = false;
-  DateTime? _lastBackPressTime;
+class AdminDashboardShell extends StatefulWidget {
+  final AppDataController ctrl;
+  const AdminDashboardShell({super.key, required this.ctrl});
 
-  final _searchC = TextEditingController(), _storeSearchC = TextEditingController();
+  @override
+  State<AdminDashboardShell> createState() => _AdminDashboardShellState();
+}
+
+class _AdminDashboardShellState extends State<AdminDashboardShell> {
+  int _tab = 0;
+  String _searchQuery = '';
+  final _searchC = TextEditingController();
+
+  String _ledgerFilterMode = 'today';
+  String _ledgerTypeFilter = 'ALL';
+  DateTime _selectedDate = DateTime.now();
+  DateTimeRange? _selectedRange;
 
   @override
   void dispose() {
     _searchC.dispose();
-    _storeSearchC.dispose();
     super.dispose();
   }
 
-  BoxDecoration _cardDeco({Color? color, Color? bg, Color? border, double r = DashTheme.cardRadius}) => BoxDecoration(
-        color: (bg ?? color ?? DashTheme.card).withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(r),
-        border: Border.all(color: border ?? DashTheme.border, width: 1.2),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))],
-      );
-
-  void _openAuth({int tab = 0}) => Navigator.push(context, MaterialPageRoute(builder: (_) => AuthPage(ctrl: widget.ctrl, initialTab: tab)));
-
-  void _promptLogin(String action) => showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Login atau Daftar Dulu'),
-          content: Text('Untuk $action, silakan Login atau Daftar akun 2S Member terlebih dahulu.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Nanti')),
-            OutlinedButton(onPressed: () { Navigator.pop(ctx); _openAuth(tab: 1); }, child: const Text('Daftar')),
-            FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () { Navigator.pop(ctx); _openAuth(tab: 0); }, child: const Text('Login')),
-          ],
-        ),
-      );
-
-  void _openMyVouchersPage() {
-    if (widget.ctrl.isGuest) return _promptLogin('melihat Voucher Saya');
+  void _openCreateNota({String? initialQr}) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => MyVouchersPage(
+        builder: (_) => CreateNotaPage(
           ctrl: widget.ctrl,
-          onGoToStore: (cat) => setState(() {
-            _selectedCategory = cat;
-            _navIndex = 1;
-          }),
+          initialQrRaw: initialQr,
+          onSendWa: (s) => sendServiceNotaWa(widget.ctrl, s),
         ),
       ),
     );
   }
 
-  void _onCenter2STap() {
-    if (widget.ctrl.isGuest) return _promptLogin('mengakses fitur member 2S');
-    final u = widget.ctrl.currentUser!;
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Wrap(children: [
-            ListTile(leading: const Icon(Icons.qr_code_2, color: JpColors.navy), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
-            ListTile(leading: const Icon(Icons.confirmation_number_outlined, color: Color(0xFF7B1FA2)), title: const Text('Voucher Saya (Milikmu)'), onTap: () { Navigator.pop(ctx); _openMyVouchersPage(); }),
-            ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); }),
-            ListTile(leading: const Icon(Icons.emoji_events_rounded, color: JpColors.gold), title: const Text('Peringkat Member 2S'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))); }),
-            ListTile(leading: const Icon(Icons.location_on_outlined, color: Colors.redAccent), title: const Text('Lokasi Cabang & Rute'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: widget.ctrl))); }),
-            ListTile(leading: const Icon(Icons.group_add, color: Colors.purple), title: const Text('Program Afiliasi (Komisi 10%)'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); }),
-            ListTile(leading: const Icon(Icons.casino, color: Colors.red), title: const Text('Mini Game Spin & Win'), onTap: () { Navigator.pop(ctx); setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); }),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  void _openServiceDetailOrEdit(ServiceOrder s) => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceDetailPage(ctrl: widget.ctrl, order: s)));
-
-  Future<void> _openHelpAndComplaintsWa() async {
-    final u = widget.ctrl.currentUser;
-    final info = u != null ? ' (Member: ${u.name} - ${u.phone})' : '';
-    final text = 'Halo Admin Bantuan & Aduan 2S Service HP$info, saya ingin bertanya atau menyampaikan aduan terkait layanan 2S Member.';
-    await launchUrl(Uri.parse('https://wa.me/${AppConfig.businessWaNumber}?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
-  }
-
-  void _openPointHistory() {
-    if (widget.ctrl.isGuest) return _promptLogin('melihat Riwayat Member Point');
-    Navigator.push(context, MaterialPageRoute(builder: (_) => PointHistoryPage(ctrl: widget.ctrl)));
-  }
-
-  Future<void> _handleMenuTap(String id) async {
-    if (id == 'lainnya') {
-      final picked = await Navigator.push<String>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const AllServicesMenuPage(
-            bgColor: DashTheme.bg,
-            primaryColor: DashTheme.primary,
-            cardColor: DashTheme.card,
-            borderColor: DashTheme.border,
-            textDark: DashTheme.textDark,
-            textMuted: DashTheme.textMuted,
-          ),
-        ),
-      );
-      if (mounted && picked != null) await _handleMenuTap(picked);
-      return;
-    }
-    if (id == 'service') { Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: widget.ctrl))); return; }
-    if (id == 'lokasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: widget.ctrl))); return; }
-    if (id == 'affiliasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); return; }
-    if (id == 'checkin_misi') { Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); return; }
-    if (id == 'peringkat') { Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))); return; }
-    if (id == 'voucher') { _openMyVouchersPage(); return; }
-    if (id == 'store') { setState(() { _selectedCategory = 'Semua'; _navIndex = 1; }); return; }
-    if (id == 'mini_game') { setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); return; }
-    if (id == 'point_saya') { _openPointHistory(); return; }
-  }
-
-  void _handleSmartBack(bool didPop, dynamic result) {
-    if (didPop) return;
-    if (_searchQuery.isNotEmpty) { setState(() { _searchQuery = ''; _searchC.clear(); }); return; }
-    if (_storeQuery.isNotEmpty) { setState(() { _storeQuery = ''; _storeSearchC.clear(); }); return; }
-    if (_navIndex == 1 && _selectedCategory != 'Voucher') { setState(() => _selectedCategory = 'Voucher'); return; }
-    if (_navIndex != 0) { setState(() => _navIndex = 0); return; }
-
-    final now = DateTime.now();
-    if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
-      _lastBackPressTime = now;
-      ScaffoldMessenger.of(context).removeCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Tekan sekali lagi untuk keluar dari aplikasi', textAlign: TextAlign.center),
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          margin: const EdgeInsets.fromLTRB(28, 0, 28, 80),
-        ),
-      );
-      return;
-    }
-    SystemNavigator.pop();
-  }
-
-  Future<void> _confirmRedeemVoucher(VoucherItem v) async {
-    final ctrl = widget.ctrl;
-    if (ctrl.isGuest) return _promptLogin('menukar voucher dengan poin');
-
-    final curPoints = ctrl.currentUser?.points ?? 0;
-    if (curPoints < v.pointCost) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Member Point Anda (${curPoints} pts) tidak mencukupi untuk menukar voucher ini (butuh ${v.pointCost} pts).')),
-      );
-      return;
-    }
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Tukar ${v.pointCost} Poin?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(v.displayTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-            const SizedBox(height: 6),
-            Text('Diskon: ${ctrl.formatRupiah(v.discountAmount)} • Min. Belanja: ${ctrl.formatRupiah(v.minSpend)}'),
-            Text('Masa Berlaku: ${v.validDays} Hari • Berlaku untuk: ${v.applicableTo}'),
-            if (v.terms.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text('Ketentuan: ${v.terms}', style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
-            ],
-            const Divider(height: 16),
-            Text('Poin Anda akan berkurang ${v.pointCost} poin dan voucher akan otomatis masuk ke "Voucher Saya".', style: const TextStyle(fontSize: 12)),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: DashTheme.primary),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Konfirmasi Tukar'),
-          ),
-        ],
-      ),
-    );
-
-    if (ok == true) {
-      final err = await ctrl.redeemStoreVoucher(v);
-      if (mounted) {
-        if (err == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Berhasil menukar ${v.pointCost} poin! Voucher "${v.displayTitle}" masuk ke Voucher Saya.'),
-              backgroundColor: const Color(0xFF1E8E3E),
-              action: SnackBarAction(
-                label: 'Lihat',
-                textColor: Colors.white,
-                onPressed: _openMyVouchersPage,
-              ),
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(err), backgroundColor: Colors.red[700]),
-          );
-        }
-      }
-    }
+  Future<void> _scanAndOpenNota() async {
+    final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const QrScannerPage()));
+    if (mounted && raw != null) _openCreateNota(initialQr: raw);
   }
 
   @override
   Widget build(BuildContext context) {
-    final screens = [_buildHomeScreen(), _buildCategoriesScreen(), _buildProfileScreen()];
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: _handleSmartBack,
-      child: Scaffold(
-        body: JpBackdrop(topFuji: _navIndex == 0, bottomFuji: true, child: SafeArea(child: screens[_navIndex])),
-        bottomNavigationBar: _buildBottomBar(),
-      ),
-    );
-  }
+    final pages = [
+      _buildLedgerBookTab(),
+      _buildServiceManagementTab(),
+      _buildCustomersTab(),
+      _buildStoreManagementTab(),
+      _buildSettingsTab(),
+    ];
 
-  // BOTTOM NAVIGATION BAR: DILENGKAPI SAFEAREA ADAPTIF AGAR TIDAK NABRAK NAVIGASI BAWAAN HP
-  Widget _buildBottomBar() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: const Border(top: BorderSide(color: DashTheme.border, width: 1.2)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -3),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        left: false,
-        right: false,
-        child: Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _navItem(Icons.home_outlined, Icons.home_rounded, 'Beranda', _navIndex == 0, () => setState(() => _navIndex = 0)),
-              _navItem(Icons.build_outlined, Icons.build_rounded, 'Service', false, () => _handleMenuTap('service')),
-              GestureDetector(
-                onTap: _onCenter2STap,
-                child: Container(
-                  width: 54, height: 54,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(colors: [Color(0xFFFFE066), Color(0xFFFFB300), Color(0xFFFF7A00)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
-                    border: Border.all(color: Colors.white, width: 2.5),
-                    boxShadow: [BoxShadow(color: JpColors.orange.withValues(alpha: 0.4), blurRadius: 10, offset: const Offset(0, 3))],
-                  ),
-                  child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(Icons.workspace_premium, color: DashTheme.textDark, size: 16),
-                    Text('2S', style: TextStyle(color: DashTheme.textDark, fontWeight: FontWeight.w900, fontSize: 13.5, height: 1.0)),
-                  ]),
-                ),
-              ),
-              _navItem(Icons.confirmation_number_outlined, Icons.confirmation_number_rounded, 'Voucher', _navIndex == 1, () => setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; })),
-              _navItem(Icons.person_outline_rounded, Icons.person_rounded, 'Profil', _navIndex == 2, () => setState(() => _navIndex = 2)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _navItem(IconData icon, IconData activeIcon, String label, bool active, VoidCallback onTap) => InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          width: 60,
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(active ? activeIcon : icon, color: active ? DashTheme.primary : DashTheme.textDark, size: 23),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 10.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: active ? DashTheme.primary : DashTheme.textDark)),
-          ]),
-        ),
-      );
-
-  Widget _buildHomeScreen() {
-    final ctrl = widget.ctrl;
-    final u = ctrl.currentUser;
-    final eval = ctrl.getCurrentWeekEvaluation();
-    final myServices = ctrl.isGuest ? <ServiceOrder>[] : ctrl.services.where((s) => s.customerPhone == u!.phone).toList();
-    final filteredServices = _searchQuery.isEmpty
-        ? myServices.take(3).toList()
-        : myServices.where((s) => s.id.toLowerCase().contains(_searchQuery) || s.invoiceNo.toLowerCase().contains(_searchQuery) || s.fullDeviceName.toLowerCase().contains(_searchQuery) || s.replacedPart.toLowerCase().contains(_searchQuery) || s.customerName.toLowerCase().contains(_searchQuery)).toList();
-
-    final recommendedProds = _searchQuery.isEmpty
-        ? ctrl.products
-        : ctrl.products.where((p) => p.name.toLowerCase().contains(_searchQuery) || p.category.toLowerCase().contains(_searchQuery)).toList();
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+    return Scaffold(
+      backgroundColor: JpColors.creamBg,
+      appBar: AppBar(
+        backgroundColor: JpColors.creamLight,
+        title: Row(
           children: [
-            Column(children: [
-              Stack(clipBehavior: Clip.none, children: [
-                Container(
-                  width: 56, height: 56,
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: JpColors.gold, width: 2.5), color: Colors.white),
-                  clipBehavior: Clip.antiAlias,
-                  child: (u?.photoUrl ?? '').isNotEmpty
-                      ? Image.network(u!.photoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.person, color: DashTheme.textDark, size: 30))
-                      : const Icon(Icons.person, color: DashTheme.textDark, size: 30),
-                ),
-                if (u != null) Positioned(top: -10, left: -4, child: JpTierCrown(tier: u.tier, size: 22)),
-              ]),
-              const SizedBox(height: 3),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(color: JpColors.gold, borderRadius: BorderRadius.circular(10)),
-                child: Text(u == null ? 'Mode Tamu' : '${u.tier} Member', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-              ),
-            ]),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Flexible(child: Text(u?.name ?? 'Tamu 2S Member', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
-                  if (u?.isWaVerified == true) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.verified, color: Color(0xFF2D8CFF), size: 17)),
-                ]),
-                if (u != null) ...[
-                  GestureDetector(
-                    onTap: () { Clipboard.setData(ClipboardData(text: u.referralCode)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ID Member disalin!'))); },
-                    child: Row(children: [
-                      Text('ID Member : ${u.referralCode}', style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted, fontWeight: FontWeight.w600)),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.copy, size: 12, color: DashTheme.textMuted),
-                    ]),
-                  ),
-                  const SizedBox(height: 3),
-                  GestureDetector(
-                    onTap: _openPointHistory,
-                    child: Row(children: [
-                      const Icon(Icons.stars_rounded, color: JpColors.gold, size: 19),
-                      const SizedBox(width: 4),
-                      Text('${u.points} Poin >', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-                    ]),
-                  ),
-                ] else
-                  GestureDetector(
-                    onTap: () => _openAuth(tab: 0),
-                    child: const Text('Login / Daftar untuk dapatkan +150 Poin >', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DashTheme.primary)),
-                  ),
-              ]),
-            ),
+            const TwoSMemberLogo(scale: 0.45),
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () => u == null ? _openAuth(tab: 0) : showMemberQrDialog(context, u),
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold, width: 1.5), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6)]),
-                child: Column(children: [
-                  u != null
-                      ? QrImageView(data: '2SMEMBER|${u.phone}', version: QrVersions.auto, size: 42, padding: EdgeInsets.zero)
-                      : const Icon(Icons.qr_code_2, size: 40, color: DashTheme.textDark),
-                  const Text('QR Profil', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
-                ]),
+            Expanded(
+              child: Text(
+                'Dashboard Admin • ${widget.ctrl.currentUser?.name ?? "Kasir"}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: JpColors.navy),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 14),
-
-        Container(
-          height: 46,
-          padding: const EdgeInsets.only(left: 14, right: 4),
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.96), borderRadius: BorderRadius.circular(24), border: Border.all(color: DashTheme.border, width: 1.3), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
-          child: Row(children: [
-            const Icon(Icons.search, color: DashTheme.textMuted, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                controller: _searchC,
-                onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
-                style: const TextStyle(fontSize: 13, color: DashTheme.textDark),
-                decoration: const InputDecoration(border: InputBorder.none, hintText: 'Cari menu, promo, layanan, atau produk...', hintStyle: TextStyle(color: DashTheme.textMuted, fontSize: 12.5)),
-              ),
-            ),
-            if (_searchQuery.isNotEmpty)
-              IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }),
-            Container(width: 38, height: 38, decoration: const BoxDecoration(color: Color(0xFF1E56A0), shape: BoxShape.circle), child: const Icon(Icons.search, color: Colors.white, size: 19)),
-          ]),
-        ),
-        const SizedBox(height: 16),
-
-        if (_searchQuery.isEmpty) ...[
-          HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted, onNavigateInternal: _handleMenuTap),
-          const SizedBox(height: 16),
-          ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
-          const SizedBox(height: 12),
-
-          GestureDetector(
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: _cardDeco(color: const Color(0xFFFFFBF2), border: JpColors.gold, r: 16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42, height: 42,
-                    decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
-                    child: Icon(eval.alreadyCheckedInToday ? Icons.event_available : Icons.calendar_today, color: DashTheme.primary, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: DashTheme.textDark)),
-                      Text(
-                        ctrl.isGuest
-                            ? 'Login untuk klaim streak Senin–Minggu hingga +310 Poin!'
-                            : (eval.alreadyCheckedInToday ? 'Check-in hari ini selesai ✓ • Lihat kalender & misi' : 'Klaim +${eval.rewardIfCheckInNow} Poin hari ini sekarang!'),
-                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: eval.alreadyCheckedInToday ? const Color(0xFF1E8E3E) : DashTheme.primary),
-                      ),
-                    ]),
-                  ),
-                  const Icon(Icons.chevron_right, color: DashTheme.textDark),
-                ],
-              ),
-            ),
+        actions: [
+          IconButton(
+            tooltip: 'Logout',
+            onPressed: () => widget.ctrl.logout(),
+            icon: const Icon(Icons.logout, color: Colors.red),
           ),
-          const SizedBox(height: 16),
         ],
-
-        Text(ctrl.isGuest ? 'Gabung Member 2S' : (_searchQuery.isNotEmpty ? 'Hasil Servis (${filteredServices.length})' : 'Riwayat Service Terakhir'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-        const SizedBox(height: 10),
-        if (ctrl.isGuest)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: DashTheme.primary, borderRadius: BorderRadius.circular(20)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Bonus +150 Poin Member Baru!', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              const Text('Login atau daftar untuk cek progres servis Before/After, e-Nota, garansi, & tukar poin.', style: TextStyle(color: Colors.white70, fontSize: 12.5)),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: DashTheme.primary), onPressed: () => _openAuth(tab: 0), child: const Text('Login', style: TextStyle(fontWeight: FontWeight.bold)))),
-                const SizedBox(width: 10),
-                Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)), onPressed: () => _openAuth(tab: 1), child: const Text('Daftar'))),
-              ]),
-            ]),
-          )
-        else if (filteredServices.isEmpty)
-          Container(padding: const EdgeInsets.all(16), decoration: _cardDeco(), child: const Text('Belum ada transaksi service.', style: TextStyle(color: DashTheme.textMuted)))
-        else ...[
-          ...filteredServices.map(_homeServiceRow),
-        ],
-
-        if (recommendedProds.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          _sectionHeader('Rekomendasi Kamu', onSeeAll: () => setState(() { _selectedCategory = 'Semua'; _navIndex = 1; })),
-          const SizedBox(height: 10),
-          Row(children: recommendedProds.take(2).map((p) => Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(right: p == recommendedProds.first ? 6 : 0, left: p == recommendedProds.first ? 0 : 6),
-              child: GestureDetector(
-                onTap: () => ctrl.isGuest ? _promptLogin('membeli produk Store') : _showCheckoutDialog(p),
-                child: Container(
-                  padding: const EdgeInsets.all(10), decoration: _cardDeco(),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Container(height: 80, width: double.infinity, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12)), child: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(p.photoUrl, fit: BoxFit.cover)) : const Icon(Icons.shopping_bag, size: 34, color: DashTheme.primary)),
-                    const SizedBox(height: 8),
-                    Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: DashTheme.textDark)),
-                    Text(ctrl.formatRupiah(p.finalPrice), style: const TextStyle(fontSize: 12, color: DashTheme.primary, fontWeight: FontWeight.w700)),
-                  ]),
+      ),
+      body: SafeArea(child: pages[_tab]),
+      floatingActionButton: _tab == 1
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FloatingActionButton.small(
+                  heroTag: 'admin_scan_qr_fab',
+                  backgroundColor: JpColors.navy,
+                  foregroundColor: Colors.white,
+                  tooltip: 'Scan QR Pelanggan / Nota',
+                  onPressed: _scanAndOpenNota,
+                  child: const Icon(Icons.qr_code_scanner),
                 ),
-              ),
-            ),
-          )).toList()),
+                const SizedBox(height: 10),
+                FloatingActionButton.extended(
+                  heroTag: 'admin_add_nota_fab',
+                  backgroundColor: JpColors.orange,
+                  foregroundColor: Colors.white,
+                  onPressed: () => _openCreateNota(),
+                  icon: const Icon(Icons.note_add),
+                  label: const Text('Tambah Nota'),
+                ),
+              ],
+            )
+          : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.menu_book), label: 'Buku Kas'),
+          NavigationDestination(icon: Icon(Icons.build_circle), label: 'Servis'),
+          NavigationDestination(icon: Icon(Icons.people), label: 'Pelanggan'),
+          NavigationDestination(icon: Icon(Icons.storefront), label: 'Store'),
+          NavigationDestination(icon: Icon(Icons.settings), label: 'Atur'),
         ],
-      ],
-    );
-  }
-
-  Widget _homeServiceRow(ServiceOrder s) {
-    final lower = s.status.toLowerCase();
-    final isDone = lower == 'selesai' || lower == 'diambil';
-    final isCancel = lower == 'dibatalkan' || lower == 'batal';
-    final bg = isDone ? const Color(0xFFE6F6EC) : (isCancel ? const Color(0xFFFDECEC) : const Color(0xFFFFF0DB));
-    final fg = isDone ? const Color(0xFF1E8E3E) : (isCancel ? const Color(0xFFD32F2F) : const Color(0xFFE65100));
-    final icon = isDone ? Icons.check_circle : (isCancel ? Icons.cancel : Icons.schedule);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: _cardDeco(),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(DashTheme.cardRadius),
-        onTap: () => _openServiceDetailOrEdit(s),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(children: [
-            Container(
-              width: 46, height: 46,
-              decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(10), border: Border.all(color: DashTheme.border)),
-              clipBehavior: Clip.antiAlias,
-              child: s.beforePhotoUrl.isNotEmpty
-                  ? Image.network(s.beforePhotoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.smartphone, color: DashTheme.textDark))
-                  : const Icon(Icons.smartphone_rounded, color: DashTheme.textDark),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.fullDeviceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: DashTheme.textDark)),
-                Text(s.replacedPart, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
-                Text('No. ${s.invoiceNo} • ${widget.ctrl.formatDateTime(s.createdAt).split("•").first.trim()}', style: const TextStyle(fontSize: 10.5, color: DashTheme.textMuted)),
-              ]),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 12, color: fg), const SizedBox(width: 4), Text(s.status, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: fg))]),
-            ),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right, color: DashTheme.textMuted, size: 18),
-          ]),
-        ),
       ),
     );
   }
 
-  Widget _buildCategoriesScreen() {
+  (DateTime?, DateTime?, String) _resolveFilterRange() {
+    final now = DateTime.now();
+    if (_ledgerFilterMode == 'today') {
+      final d = DateTime(now.year, now.month, now.day);
+      return (d, d, 'Hari Ini (${_formatDateShort(d)})');
+    }
+    if (_ledgerFilterMode == 'date') {
+      final d = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+      return (d, d, 'Tanggal ${_formatDateShort(d)}');
+    }
+    if (_ledgerFilterMode == 'month') {
+      final start = DateTime(now.year, now.month, 1);
+      final end = DateTime(now.year, now.month + 1, 0);
+      return (start, end, 'Bulan Ini (${now.month.toString().padLeft(2, '0')}/${now.year})');
+    }
+    if (_ledgerFilterMode == 'range' && _selectedRange != null) {
+      final s = DateTime(_selectedRange!.start.year, _selectedRange!.start.month, _selectedRange!.start.day);
+      final e = DateTime(_selectedRange!.end.year, _selectedRange!.end.month, _selectedRange!.end.day);
+      return (s, e, '${_formatDateShort(s)} - ${_formatDateShort(e)}');
+    }
+    return (null, null, 'Semua Periode');
+  }
+
+  bool _isWithinRange(DateTime dt, DateTime? start, DateTime? end) {
+    if (start != null && dt.isBefore(DateTime(start.year, start.month, start.day))) return false;
+    if (end != null) {
+      final endExcl = DateTime(end.year, end.month, end.day).add(const Duration(days: 1));
+      if (!dt.isBefore(endExcl)) return false;
+    }
+    return true;
+  }
+
+  Future<void> _pickSingleDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2023),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedDate = picked;
+        _ledgerFilterMode = 'date';
+      });
+    }
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2023),
+      lastDate: now.add(const Duration(days: 365)),
+      initialDateRange: _selectedRange ?? DateTimeRange(start: now.subtract(const Duration(days: 6)), end: now),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedRange = picked;
+        _ledgerFilterMode = 'range';
+      });
+    }
+  }
+
+  List<_DailyAuditEntry> _buildAuditEntries(DateTime? start, DateTime? end) {
     final ctrl = widget.ctrl;
-    final cats = [
-      {'label': 'Voucher', 'icon': Icons.confirmation_number_outlined, 'color': Colors.purple},
-      {'label': 'Semua', 'icon': Icons.apps, 'color': DashTheme.primary},
-      {'label': 'Aksesoris', 'icon': Icons.cable, 'color': Colors.blue},
-      {'label': 'Charger', 'icon': Icons.battery_charging_full, 'color': Colors.orange},
-      {'label': 'Audio', 'icon': Icons.headphones, 'color': Colors.teal},
-      {'label': 'Pelindung', 'icon': Icons.security, 'color': Colors.indigo},
-      {'label': 'Misi', 'icon': Icons.flag_outlined, 'color': Colors.amber},
-      {'label': 'Game', 'icon': Icons.casino_outlined, 'color': Colors.red},
-    ];
-    final byCat = _selectedCategory == 'Semua' ? ctrl.products : ctrl.products.where((p) => p.category.toLowerCase() == _selectedCategory.toLowerCase()).toList();
-    final filteredProds = _storeQuery.isEmpty ? byCat : byCat.where((p) => p.name.toLowerCase().contains(_storeQuery) || p.category.toLowerCase().contains(_storeQuery)).toList();
+    final items = <_DailyAuditEntry>[];
+
+    for (final s in ctrl.services) {
+      if (!_isWithinRange(s.createdAt, start, end)) continue;
+      final paid = ctrl.servicePaidAmount(s);
+      final nonCash = ctrl.isNonCashPayment(s.paymentMethod);
+
+      if (paid > 0) {
+        items.add(_DailyAuditEntry(
+          date: s.createdAt,
+          title: 'Servis ${s.invoiceNo} • ${s.fullDeviceName}',
+          subtitle: '${s.customerName.isEmpty ? s.customerPhone : s.customerName} • ${s.paymentStatus} (${s.paymentMethod})',
+          badge: nonCash ? 'NON-TUNAI' : 'TUNAI SERVIS',
+          color: nonCash ? Colors.blue : Colors.green,
+          amount: paid,
+          isPositive: true,
+          categoryType: 'SERVICE',
+        ));
+      }
+
+      if (s.sparepartCost > 0) {
+        final fromOwner = s.sparepartSource == 'TF dari Owner';
+        items.add(_DailyAuditEntry(
+          date: s.createdAt,
+          title: 'Modal Part ${s.invoiceNo} • ${s.replacedPart}',
+          subtitle: 'Sumber: ${s.sparepartSource}${s.sparepartNote.isNotEmpty ? " • ${s.sparepartNote}" : ""}',
+          badge: fromOwner ? 'PART OWNER' : 'PART KAS',
+          color: fromOwner ? Colors.indigo : Colors.deepOrange,
+          amount: s.sparepartCost,
+          isPositive: false,
+          categoryType: 'SERVICE',
+        ));
+      }
+    }
+
+    for (final l in ctrl.cashLedgers) {
+      if (!_isWithinRange(l.createdAt, start, end)) continue;
+      final isIn = l.type == 'IN';
+      final isOwner = l.type == 'OWNER';
+      final isSetor = l.type == 'SETOR';
+
+      Color col = Colors.red;
+      String badge = 'KAS KELUAR';
+      bool pos = false;
+      if (isIn) {
+        col = Colors.green;
+        badge = 'KAS MASUK';
+        pos = true;
+      } else if (isOwner) {
+        col = Colors.teal;
+        badge = 'MODAL OWNER';
+        pos = true;
+      } else if (isSetor) {
+        col = Colors.purple;
+        badge = 'SETOR OWNER';
+        pos = false;
+      }
+
+      items.add(_DailyAuditEntry(
+        date: l.createdAt,
+        title: l.title,
+        subtitle: '${l.category}${l.note.isNotEmpty ? " • ${l.note}" : ""}',
+        badge: badge,
+        color: col,
+        amount: l.amount,
+        isPositive: pos,
+        categoryType: l.type,
+        ledgerId: l.id,
+      ));
+    }
+
+    items.sort((a, b) => b.date.compareTo(a.date));
+
+    if (_ledgerTypeFilter == 'SERVICE') {
+      return items.where((e) => e.categoryType == 'SERVICE').toList();
+    }
+    if (_ledgerTypeFilter == 'IN') {
+      return items.where((e) => e.categoryType == 'IN').toList();
+    }
+    if (_ledgerTypeFilter == 'OUT') {
+      return items.where((e) => e.categoryType == 'OUT').toList();
+    }
+    if (_ledgerTypeFilter == 'OWNER_SETOR') {
+      return items.where((e) => e.categoryType == 'OWNER' || e.categoryType == 'SETOR').toList();
+    }
+    return items;
+  }
+
+  Widget _buildLedgerBookTab() {
+    final ctrl = widget.ctrl;
+    final (start, end, periodLabel) = _resolveFilterRange();
+    final summary = ctrl.calculateFinancialSummary(startDate: start, endDate: end);
+    final auditEntries = _buildAuditEntries(start, end);
+
+    final totalCashInAllTime = ctrl.totalCashInFromCustomers + ctrl.totalLedgerIn + ctrl.totalOwnerCashIn;
+    final totalCashOutAllTime = ctrl.totalSparepartFromCash + ctrl.totalLedgerOut + ctrl.totalSetorToOwner;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
-        const Text('Voucher & Store', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-        const SizedBox(height: 10),
+        const Text('Buku Kas & Pembukuan Toko', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        const Text('Pemisahan akurat antara uang fisik di laci, non-tunai, setoran owner, & laba bersih.', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
+        const SizedBox(height: 14),
+
         Container(
-          height: 44, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: _cardDeco(r: 14),
-          child: TextField(
-            controller: _storeSearchC,
-            onChanged: (v) => setState(() => _storeQuery = v.trim().toLowerCase()),
-            decoration: InputDecoration(border: InputBorder.none, icon: const Icon(Icons.search, color: DashTheme.primary, size: 20), hintText: 'Cari produk atau voucher...', suffixIcon: _storeQuery.isNotEmpty ? IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _storeSearchC.clear(); setState(() => _storeQuery = ''); }) : null),
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF162238), Color(0xFF243656)]),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: JpColors.gold, width: 1.5),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 10, offset: const Offset(0, 4))],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Sisa Kas Tunai di Laci Toko (Real-Time)', style: TextStyle(color: JpColors.gold, fontWeight: FontWeight.w800, fontSize: 13)),
+                  Icon(Icons.account_balance_wallet, color: JpColors.gold, size: 22),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(ctrl.formatRupiah(ctrl.netStoreCash), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 26)),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Total Masuk Laci: ${ctrl.formatRupiah(totalCashInAllTime)}', style: const TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                  Text('Total Keluar Laci: ${ctrl.formatRupiah(totalCashOutAllTime)}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Transfer / QRIS: ${ctrl.formatRupiah(ctrl.totalNonCashInFromCustomers)}', style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                  Text('Total Disetor: ${ctrl.formatRupiah(ctrl.totalSetorToOwner)}', style: const TextStyle(color: Colors.purpleAccent, fontSize: 11, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        Row(
+          children: [
+            Expanded(child: _ledgerActionBtn(Icons.arrow_downward, 'In / Masuk', Colors.green, () => _showLedgerDialog(isIncome: true))),
+            const SizedBox(width: 8),
+            Expanded(child: _ledgerActionBtn(Icons.arrow_upward, 'Out / Keluar', Colors.red, () => _showLedgerDialog(isIncome: false))),
+            const SizedBox(width: 8),
+            Expanded(child: _ledgerActionBtn(Icons.account_balance, 'Setor Owner', Colors.purple, _showSetorDialog)),
+          ],
+        ),
+        const SizedBox(height: 18),
+
+        const Text('Filter Laporan Per Hari / Periode', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _filterChip('Hari Ini', _ledgerFilterMode == 'today', () => setState(() => _ledgerFilterMode = 'today')),
+              const SizedBox(width: 6),
+              _filterChip(_ledgerFilterMode == 'date' ? 'Tgl: ${_formatDateShort(_selectedDate)}' : 'Pilih Tanggal', _ledgerFilterMode == 'date', _pickSingleDate),
+              const SizedBox(width: 6),
+              _filterChip('Bulan Ini', _ledgerFilterMode == 'month', () => setState(() => _ledgerFilterMode = 'month')),
+              const SizedBox(width: 6),
+              _filterChip(_ledgerFilterMode == 'range' && _selectedRange != null ? '${_formatDateShort(_selectedRange!.start)}-${_formatDateShort(_selectedRange!.end)}' : 'Rentang Tgl', _ledgerFilterMode == 'range', _pickDateRange),
+              const SizedBox(width: 6),
+              _filterChip('Semua', _ledgerFilterMode == 'all', () => setState(() => _ledgerFilterMode = 'all')),
+            ],
           ),
         ),
         const SizedBox(height: 12),
-        GridView.builder(
-          shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: cats.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.92),
-          itemBuilder: (_, i) {
-            final c = cats[i], label = c['label'] as String, col = c['color'] as Color, sel = _selectedCategory == label;
-            return GestureDetector(
-              onTap: () => setState(() => _selectedCategory = label),
-              child: Container(
-                decoration: _cardDeco(color: sel ? DashTheme.primarySoft : DashTheme.card, border: sel ? JpColors.orange : DashTheme.border, r: 14),
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  CircleAvatar(radius: 16, backgroundColor: col.withValues(alpha: 0.13), child: Icon(c['icon'] as IconData, color: col, size: 18)),
-                  const SizedBox(height: 5),
-                  Text(label, style: TextStyle(fontSize: 11, fontWeight: sel ? FontWeight.w800 : FontWeight.w600, color: DashTheme.textDark)),
-                ]),
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        if (_selectedCategory == 'Game') _buildSpinGameCard()
-        else if (_selectedCategory == 'Misi') _buildMissionsAndCheckin()
-        else if (_selectedCategory == 'Voucher') ...[
-          // BANNER UTAMA UNTUK MEMBUKA HALAMAN "VOUCHER SAYA" (VOUCHER YANG DIMILIKI USER)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: _cardDeco(color: const Color(0xFFFFFBF2), border: const Color(0xFF7B1FA2), r: 16),
-            child: Row(
-              children: [
-                const Icon(Icons.confirmation_number_rounded, color: Color(0xFF7B1FA2), size: 30),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Voucher Milik Saya', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: JpColors.navy)),
-                      Text(
-                        ctrl.isGuest
-                            ? 'Login untuk melihat voucher diskon milikmu'
-                            : '${ctrl.myUserVouchers.where((v) => v.isAvailable).length} voucher tersedia • Siap digunakan',
-                        style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF7B1FA2)),
-                  onPressed: _openMyVouchersPage,
-                  child: const Text('Buka'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
 
-          // KATALOG VOUCHER YANG DIJUAL DI STORE DENGAN MENUKARKAN MEMBER POINT
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        _detailedSummaryCard(periodLabel, summary),
+        const SizedBox(height: 16),
+
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Rincian Transaksi (${auditEntries.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
+            Text(periodLabel, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: JpColors.orange)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
             children: [
-              const Text('Katalog Voucher Store (Tukar Poin)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-              if (!ctrl.isGuest)
-                Text('Poin: ${ctrl.currentUser?.points ?? 0}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: DashTheme.primary)),
+              _filterChip('Semua', _ledgerTypeFilter == 'ALL', () => setState(() => _ledgerTypeFilter = 'ALL')),
+              const SizedBox(width: 6),
+              _filterChip('Servis', _ledgerTypeFilter == 'SERVICE', () => setState(() => _ledgerTypeFilter = 'SERVICE')),
+              const SizedBox(width: 6),
+              _filterChip('Kas Masuk', _ledgerTypeFilter == 'IN', () => setState(() => _ledgerTypeFilter = 'IN')),
+              const SizedBox(width: 6),
+              _filterChip('Kas Keluar', _ledgerTypeFilter == 'OUT', () => setState(() => _ledgerTypeFilter = 'OUT')),
+              const SizedBox(width: 6),
+              _filterChip('Setor / Modal', _ledgerTypeFilter == 'OWNER_SETOR', () => setState(() => _ledgerTypeFilter = 'OWNER_SETOR')),
             ],
           ),
-          const SizedBox(height: 8),
+        ),
+        const SizedBox(height: 10),
 
-          if (ctrl.extraStoreDiscount > 0)
-            Card(color: Colors.amber.withValues(alpha: 0.2), child: ListTile(leading: const Icon(Icons.local_offer, color: Colors.orange), title: Text('Hadiah Spin Aktif: -${ctrl.formatRupiah(ctrl.extraStoreDiscount)}'))),
-
-          ...ctrl.vouchers.where((v) => v.isActive && (_storeQuery.isEmpty || v.code.toLowerCase().contains(_storeQuery) || v.title.toLowerCase().contains(_storeQuery))).map((v) {
-            final ownedCount = ctrl.myUserVouchers.where((uv) => uv.voucherId == v.id).length;
-            final isMaxReached = v.maxPerUser > 0 && ownedCount >= v.maxPerUser;
-            final isOutOfStock = !v.hasQuota;
-            final canRedeem = !isMaxReached && !isOutOfStock;
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(12),
-              decoration: _cardDeco(r: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+        if (auditEntries.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('Belum ada transaksi pada periode & filter ini.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted)),
+            ),
+          )
+        else
+          ...auditEntries.map((item) => Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                child: ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  leading: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: item.color.withValues(alpha: 0.14),
+                    child: Icon(item.isPositive ? Icons.arrow_downward : Icons.arrow_upward, color: item.color, size: 18),
+                  ),
+                  title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: JpColors.navy)),
+                  subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
-                        child: const Icon(Icons.confirmation_number, color: DashTheme.primary, size: 24),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(v.displayTitle, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: JpColors.navy)),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Diskon ${ctrl.formatRupiah(v.discountAmount)} • Min. Belanja ${ctrl.formatRupiah(v.minSpend)}',
-                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: DashTheme.primary),
-                            ),
-                            Text(
-                              'Berlaku ${v.validDays} Hari • Untuk ${v.applicableTo}${v.quota >= 0 ? " • Kuota sisa ${v.quota - v.redeemedCount}" : ""}',
-                              style: const TextStyle(fontSize: 10.5, color: DashTheme.textMuted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
+                      Text(item.subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: JpColors.navyMuted)),
+                      const SizedBox(height: 2),
                       Row(
                         children: [
-                          const Icon(Icons.stars_rounded, color: JpColors.gold, size: 18),
-                          const SizedBox(width: 4),
-                          Text(
-                            v.pointCost > 0 ? '${v.pointCost} Poin' : 'Gratis',
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: JpColors.navy),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(color: item.color.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(6)),
+                            child: Text(item.badge, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: item.color)),
                           ),
+                          const SizedBox(width: 6),
+                          Text(ctrl.formatDateTime(item.date), style: const TextStyle(fontSize: 10.5, color: JpColors.navyMuted)),
                         ],
-                      ),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: canRedeem ? DashTheme.primary : Colors.grey,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        ),
-                        onPressed: canRedeem ? () => _confirmRedeemVoucher(v) : null,
-                        child: Text(
-                          isOutOfStock
-                              ? 'Habis'
-                              : (isMaxReached ? 'Sudah Ditukar' : (v.pointCost > 0 ? 'Tukar Poin' : 'Klaim')),
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
                       ),
                     ],
                   ),
-                ],
-              ),
-            );
-          }),
-        ] else ...[
-          Text('Katalog $_selectedCategory (${filteredProds.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
-          const SizedBox(height: 8),
-          ...filteredProds.map((p) => Container(
-                margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), decoration: _cardDeco(),
-                child: Row(children: [
-                  Container(width: 58, height: 58, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12)), child: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(p.photoUrl, fit: BoxFit.cover)) : const Icon(Icons.shopping_bag, color: DashTheme.primary)),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: DashTheme.textDark)),
-                    Text('${p.category} • Diskon ${p.discountPercent}% • Stok ${p.stock}', style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
-                    Text(ctrl.formatRupiah(p.finalPrice), style: const TextStyle(fontSize: 13.5, color: DashTheme.primary, fontWeight: FontWeight.w800)),
-                  ])),
-                  FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: p.stock <= 0 ? null : () => ctrl.isGuest ? _promptLogin('membeli produk') : _showCheckoutDialog(p), child: Text(p.stock <= 0 ? 'Habis' : 'Beli')),
-                ]),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${item.isPositive ? "+" : "-"}${ctrl.formatRupiah(item.amount)}', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, color: item.color)),
+                      if (item.ledgerId != null)
+                        IconButton(
+                          tooltip: 'Hapus catatan kas',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                          icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                          onPressed: () => _confirmDeleteLedger(item.ledgerId!, item.title),
+                        ),
+                    ],
+                  ),
+                ),
               )),
-          if (!ctrl.isGuest && ctrl.storeOrders.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            const Text('Pesanan Saya', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-            ...(ctrl.storeOrders.where((o) => o.customerPhone == ctrl.currentUser?.phone)).map((o) => Card(child: ListTile(
-                  title: Text('${o.orderNo} • ${o.productName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text('${ctrl.formatRupiah(o.finalTotal)} (${o.deliveryType})', style: const TextStyle(fontSize: 12)),
-                  trailing: Chip(label: Text(o.status, style: const TextStyle(fontSize: 11))),
-                ))),
-          ],
-        ],
       ],
     );
   }
 
-  Widget _buildSpinGameCard() {
-    final ctrl = widget.ctrl;
-    final gameCoins = ctrl.currentUser?.gameCoins ?? 100;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: _cardDeco(),
-      child: Column(children: [
-        const Text('Mini Game: Spin & Win 2S', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
-        const SizedBox(height: 4),
-        Text('Game Coin Saya: $gameCoins Coin (Terpisah dari Member Point)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.deepOrange)),
-        const SizedBox(height: 14),
-        AnimatedRotation(turns: _spinTurns, duration: const Duration(seconds: 2), curve: Curves.easeOutCubic, child: const CircleAvatar(radius: 50, backgroundColor: Colors.amber, child: Icon(Icons.casino, size: 52, color: Colors.deepOrange))),
-        const SizedBox(height: 14),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: DashTheme.primary),
-          onPressed: _spinning
-              ? null
-              : () async {
-                  if (ctrl.isGuest) return _promptLogin('memutar Mini Game');
-                  setState(() { _spinning = true; _spinTurns += 3 + Random().nextDouble(); });
-                  await Future.delayed(const Duration(seconds: 2));
-                  final res = await ctrl.spinWheelReward();
-                  if (mounted) {
-                    setState(() => _spinning = false);
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res)));
-                  }
-                },
-          child: Text(ctrl.canSpinFreeToday() || ctrl.isGuest ? 'Putar GRATIS Hari Ini!' : 'Putar Lagi (20 Game Coin)'),
-        ),
-      ]),
+  Widget _filterChip(String label, bool selected, VoidCallback onTap) {
+    return ChoiceChip(
+      label: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: selected ? Colors.white : JpColors.navy)),
+      selected: selected,
+      selectedColor: JpColors.orange,
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? JpColors.orange : JpColors.inputBorder),
+      onSelected: (_) => onTap(),
     );
   }
 
-  Widget _buildMissionsAndCheckin() {
+  Widget _detailedSummaryCard(String periodTitle, Map<String, int> m) {
     final ctrl = widget.ctrl;
-    final eval = ctrl.getCurrentWeekEvaluation();
-    final missions = ctrl.buildMissionViewItems();
-    const dayLabels = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+    final netProfit = m['netProfit'] ?? 0;
+    final cashDelta = m['cashDrawerDelta'] ?? 0;
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: List.generate(7, (i) {
-          final d = i + 1;
-          final checked = eval.checkedDays.contains(d);
-          final isToday = d == eval.dayOfWeek;
-          return Container(
-            width: 42,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            decoration: _cardDeco(color: checked ? const Color(0xFF2E9E49) : (isToday ? DashTheme.primarySoft : DashTheme.card), border: checked ? const Color(0xFF2E9E49) : (isToday ? JpColors.orange : DashTheme.border), r: 12),
-            child: Column(children: [
-              Text(dayLabels[i], style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: checked ? Colors.white : DashTheme.textDark)),
-              Icon(checked ? Icons.check_circle : Icons.stars_rounded, size: 14, color: checked ? Colors.white : JpColors.gold),
-              Text('+${checked ? (eval.earnedByDay[d] ?? 0) : (eval.isStreakBroken ? ctrl.checkInConfig.brokenStreakReward : ctrl.checkInConfig.weeklyRewards[i])}', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: checked ? Colors.white : DashTheme.textMuted)),
-            ]),
-          );
-        }),
-      ),
-      const SizedBox(height: 10),
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: DashTheme.primary),
-          onPressed: ctrl.isGuest
-              ? () => _promptLogin('check-in')
-              : (eval.canCheckInToday && !_checkingIn
-                  ? () async {
-                      setState(() => _checkingIn = true);
-                      final res = await ctrl.performDailyCheckInV2();
-                      if (mounted) {
-                        setState(() => _checkingIn = false);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.message)));
-                      }
-                    }
-                  : null),
-          icon: const Icon(Icons.calendar_today, size: 18),
-          label: Text(ctrl.isGuest ? 'Login untuk Check-in' : (eval.canCheckInToday ? 'Check-in Hari Ini (+${eval.rewardIfCheckInNow} Poin)' : 'Sudah Check-in Hari Ini ✓')),
+    Widget rowLine(String label, int val, {Color color = JpColors.navy, bool bold = false, String prefix = ''}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2.5),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(label, style: TextStyle(fontSize: bold ? 13 : 12, fontWeight: bold ? FontWeight.w900 : FontWeight.w600, color: bold ? JpColors.navy : JpColors.navyMuted))),
+            Text('$prefix${ctrl.formatRupiah(val)}', style: TextStyle(fontSize: bold ? 13.5 : 12.5, fontWeight: bold ? FontWeight.w900 : FontWeight.w700, color: color)),
+          ],
         ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.98),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: JpColors.inputBorder, width: 1.2),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))],
       ),
-      const SizedBox(height: 8),
-      SizedBox(
-        width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
-          icon: const Icon(Icons.calendar_month, size: 18),
-          label: const Text('Buka Kalender Check-in & Detail Misi >'),
-        ),
-      ),
-      const SizedBox(height: 12),
-      ...missions.map((item) => Card(
-            child: ListTile(
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MissionDetailPage(ctrl: ctrl, missionId: item.config.missionId))),
-              title: Text(item.config.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('${item.config.category} • +${item.config.rewardAmount} pts'),
-              trailing: item.isClaimed
-                  ? const Chip(label: Text('Selesai ✓'))
-                  : FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: item.isClaimable ? const Color(0xFF2E9E49) : DashTheme.primary),
-                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MissionDetailPage(ctrl: ctrl, missionId: item.config.missionId))),
-                      child: Text(item.isClaimable ? 'Klaim' : 'Detail'),
-                    ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Rekap & Hitungan Laba Bersih', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: JpColors.orange.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
+                child: Text(periodTitle, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: JpColors.orange)),
+              ),
+            ],
+          ),
+          const Divider(height: 16),
+          rowLine('• Servis Tunai (Cash)', m['srvCashIn'] ?? 0, color: Colors.green),
+          rowLine('• Servis Non-Tunai (TF / QRIS)', m['srvNonCashIn'] ?? 0, color: Colors.blue),
+          rowLine('• Pemasukan Kas Lainnya [IN]', m['ledIn'] ?? 0, color: Colors.green),
+          rowLine('Total Pendapatan Kotor', m['grossIncome'] ?? 0, color: Colors.green, bold: true),
+          const Divider(height: 14),
+          rowLine('• Sparepart (dari Kas Toko)', m['spCash'] ?? 0, color: Colors.red),
+          rowLine('• Sparepart (TF dari Owner)', m['spOwner'] ?? 0, color: Colors.indigo),
+          rowLine('• Pengeluaran Ops / Gaji [OUT]', m['ledOut'] ?? 0, color: Colors.red),
+          rowLine('Total Modal & Beban Usaha', m['totalExpense'] ?? 0, color: Colors.red, bold: true),
+          const Divider(height: 16),
+          rowLine('LABA BERSIH USAHA', netProfit, color: netProfit >= 0 ? const Color(0xFF1E8E3E) : Colors.red, bold: true),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: const Color(0xFFF6F8FC), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE1E8F2))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Mutasi Kas Fisik Laci (Periode Terpilih)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                const SizedBox(height: 4),
+                rowLine('+ Uang Masuk Laci (Servis Tunai + IN + Modal)', m['cashInDrawer'] ?? 0, color: Colors.teal),
+                rowLine('  (Modal Owner masuk: ${ctrl.formatRupiah(m['ledOwner'] ?? 0)})', m['ledOwner'] ?? 0, color: Colors.teal),
+                rowLine('- Uang Keluar Laci (Part Kas + OUT + Setor)', m['cashOutDrawer'] ?? 0, color: Colors.deepOrange),
+                rowLine('  (Setor ke Owner: ${ctrl.formatRupiah(m['ledSetor'] ?? 0)})', m['ledSetor'] ?? 0, color: Colors.purple),
+                const Divider(height: 10),
+                rowLine('Selisih Kas Laci Periode Ini', cashDelta, color: cashDelta >= 0 ? JpColors.navy : Colors.red, bold: true, prefix: cashDelta > 0 ? '+' : ''),
+              ],
             ),
-          )),
-    ]);
+          ),
+        ],
+      ),
+    );
   }
 
-  Future<void> _showEditProfileDialog(MemberUser u) async {
-    final nameC = TextEditingController(text: u.name);
-    final birthC = TextEditingController(text: u.birthDate);
-    final cityC = TextEditingController(text: u.city);
-    String gender = u.gender.isNotEmpty ? u.gender : 'Laki-laki';
+  String _formatDateShort(DateTime dt) => '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
 
-    await showDialog(
+  Widget _ledgerActionBtn(IconData icon, String label, Color c, VoidCallback onTap) {
+    return SizedBox(
+      height: 44,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: JpColors.navy,
+          side: BorderSide(color: c, width: 1.3),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+        ),
+        onPressed: onTap,
+        icon: Icon(icon, size: 16, color: c),
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5)),
+      ),
+    );
+  }
+
+  void _showLedgerDialog({required bool isIncome}) {
+    final titleC = TextEditingController();
+    final amountC = TextEditingController();
+    final noteC = TextEditingController();
+    String category = isIncome ? 'Penjualan / Jasa Non-Nota' : 'Gaji Karyawan';
+    String ledgerType = isIncome ? 'IN' : 'OUT';
+    DateTime pickedDate = DateTime.now();
+
+    showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Lengkapi Profil Member'),
+          title: Text(isIncome ? 'Catat Kas Masuk' : 'Catat Kas Keluar'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Lengkap', border: OutlineInputBorder())),
-                const SizedBox(height: 8),
+                if (isIncome) ...[
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'IN', label: Text('Pemasukan Usaha')),
+                      ButtonSegment(value: 'OWNER', label: Text('Modal Owner')),
+                    ],
+                    selected: {ledgerType},
+                    onSelectionChanged: (v) => setDlg(() {
+                      ledgerType = v.first;
+                      category = ledgerType == 'OWNER' ? 'In Cash Owner' : 'Penjualan / Jasa Non-Nota';
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    ledgerType == 'IN' ? 'Menambah Kas Laci & dihitung sebagai Pendapatan/Laba.' : 'Menambah Kas Laci saja (tidak dihitung omzet/laba).',
+                    style: const TextStyle(fontSize: 11, color: JpColors.navyMuted),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 TextField(
-                  controller: birthC,
-                  readOnly: true,
-                  decoration: const InputDecoration(labelText: 'Tanggal Lahir', border: OutlineInputBorder(), suffixIcon: Icon(Icons.calendar_today)),
-                  onTap: () async {
-                    final d = await showDatePicker(context: ctx, initialDate: u.birthDateParsed ?? DateTime(2000, 1, 1), firstDate: DateTime(1950), lastDate: DateTime.now());
-                    if (d != null) setDlg(() => birthC.text = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
-                  },
+                  controller: titleC,
+                  decoration: InputDecoration(labelText: isIncome ? 'Keterangan (misal: Jual Tempered Glass)' : 'Keterangan (misal: Gaji Teknisi Andi)', border: const OutlineInputBorder()),
                 ),
+                const SizedBox(height: 8),
+                TextField(controller: amountC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nominal (Rp)', border: OutlineInputBorder())),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: gender,
-                  decoration: const InputDecoration(labelText: 'Jenis Kelamin', border: OutlineInputBorder()),
-                  items: ['Laki-laki', 'Perempuan'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
-                  onChanged: (v) => setDlg(() => gender = v ?? 'Laki-laki'),
+                  value: category,
+                  decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder()),
+                  items: (isIncome
+                          ? (ledgerType == 'OWNER' ? ['In Cash Owner', 'Tambahan Modal Kasir'] : ['Penjualan / Jasa Non-Nota', 'Pendapatan Lainnya'])
+                          : ['Gaji Karyawan', 'Operasional Toko', 'Listrik / Wifi', 'Beli Alat / Perlengkapan', 'Lainnya'])
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (v) => setDlg(() => category = v ?? category),
                 ),
                 const SizedBox(height: 8),
-                TextField(controller: cityC, decoration: const InputDecoration(labelText: 'Kota / Alamat', border: OutlineInputBorder())),
+                TextField(controller: noteC, decoration: const InputDecoration(labelText: 'Catatan (Opsional)', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Tanggal: ${_formatDateShort(pickedDate)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final d = await showDatePicker(context: ctx, initialDate: pickedDate, firstDate: DateTime(2023), lastDate: DateTime.now().add(const Duration(days: 7)));
+                        if (d != null) setDlg(() => pickedDate = DateTime(d.year, d.month, d.day, DateTime.now().hour, DateTime.now().minute));
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: const Text('Ubah Tgl'),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -931,16 +676,14 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
             FilledButton(
               onPressed: () async {
-                final errSave = await widget.ctrl.updateMemberProfile(name: nameC.text, birthDate: birthC.text, city: cityC.text, gender: gender);
-                if (errSave != null) {
-                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(errSave)));
+                final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
+                if (titleC.text.trim().isEmpty || amt <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Isi keterangan dan nominal > 0 terlebih dahulu.')));
                   return;
                 }
-                if (!widget.ctrl.isMissionClaimed('perm_complete_profile')) {
-                  await widget.ctrl.claimMissionV2('perm_complete_profile');
-                }
+                await widget.ctrl.addCashLedger(title: titleC.text, type: ledgerType, amount: amt, category: category, note: noteC.text, createdAt: pickedDate);
                 if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil berhasil disimpan!')));
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Catatan kas berhasil disimpan ke Firestore!')));
               },
               child: const Text('Simpan'),
             ),
@@ -950,212 +693,503 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
-  Widget _buildProfileScreen() {
-    final ctrl = widget.ctrl, u = ctrl.currentUser;
-    if (u == null) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.account_circle, size: 80, color: DashTheme.textMuted),
-        const SizedBox(height: 12),
-        const Text('Belum Login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 6),
-        FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () => _openAuth(tab: 0), child: const Text('Login Sekarang')),
-        TextButton(onPressed: () => _openAuth(tab: 1), child: const Text('Daftar Akun Baru')),
-        OutlinedButton.icon(onPressed: _openHelpAndComplaintsWa, icon: const Icon(Icons.support_agent, color: Colors.green), label: const Text('Bantuan & Aduan (WhatsApp)')),
-      ])));
-    }
+  void _showSetorDialog() {
+    final currentCash = widget.ctrl.netStoreCash;
+    final amountC = TextEditingController(text: currentCash > 0 ? currentCash.toString() : '');
+    final noteC = TextEditingController();
+    String tujuan = 'Setor Tunai ke Owner';
+    DateTime pickedDate = DateTime.now();
 
-    final profileOk = LoyaltyEngine.validateProfileCompleteness(name: u.name, phone: u.phone, isWaVerified: u.isWaVerified, birthDate: u.birthDateParsed, cityOrAddress: u.city).ok;
-
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 28), children: [
-      const Center(child: Text('Profil Member', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
-      const SizedBox(height: 14),
-      Row(children: [
-        Container(width: 74, height: 74, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.gold, width: 2)), clipBehavior: Clip.antiAlias, child: u.photoUrl.isNotEmpty ? Image.network(u.photoUrl, fit: BoxFit.cover) : const Icon(Icons.person, color: DashTheme.textDark, size: 36)),
-        const SizedBox(width: 14),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(u.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
-          Text('WA: ${u.phone}', style: const TextStyle(fontSize: 12.5, color: DashTheme.textMuted)),
-          const SizedBox(height: 8),
-          Row(children: [
-            _miniIconBtn(_uploadingAvatar ? Icons.hourglass_top : Icons.camera_alt, _uploadingAvatar ? null : () async {
-              setState(() => _uploadingAvatar = true);
-              final res = await CloudinaryService.pickAndUpload(context, folder: '2s_member/profiles');
-              if (!mounted) return;
-              setState(() => _uploadingAvatar = false);
-              if (res?.url != null) {
-                await ctrl.updateProfilePhoto(res!.url!);
-                if (!ctrl.isMissionClaimed('perm_profile_photo')) {
-                  final err = await ctrl.claimMissionV2('perm_profile_photo');
-                  if (mounted && err == null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Foto profil tersimpan! Bonus +20 Poin!')));
-                }
-              }
-            }),
-            const SizedBox(width: 8),
-            _miniIconBtn(Icons.qr_code_2, () => showMemberQrDialog(context, u)),
-            const SizedBox(width: 8),
-            _miniIconBtn(Icons.logout, () => ctrl.logout(), bg: Colors.redAccent),
-          ]),
-        ])),
-      ]),
-      const SizedBox(height: 16),
-      Row(children: [
-        Expanded(child: GestureDetector(onTap: _openPointHistory, child: _statCardInner(Icons.stars, JpColors.gold, '${u.points}', 'Poin >'))),
-        const SizedBox(width: 10),
-        _statCard(Icons.workspace_premium, Colors.blue, u.tier, 'Tier'),
-        const SizedBox(width: 10),
-        _statCard(Icons.local_fire_department, Colors.deepOrange, '${u.totalCheckIns}x', 'Check-in'),
-      ]),
-      const SizedBox(height: 10),
-
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: _cardDeco(r: 16),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Data Profil ${profileOk ? "Lengkap ✓" : "(+30 Poin)"}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  Text(profileOk ? '${u.city} • Lahir: ${u.birthDate}' : 'Lengkapi Tgl Lahir & Kota untuk klaim +30 Poin', style: const TextStyle(fontSize: 12, color: DashTheme.textMuted)),
-                ],
-              ),
-            ),
-            FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () => _showEditProfileDialog(u), child: Text(profileOk ? 'Edit' : 'Lengkapi')),
-          ],
-        ),
-      ),
-      const SizedBox(height: 10),
-
-      // MENU VOUCHER SAYA DI PROFIL
-      Card(
-        child: ListTile(
-          leading: const Icon(Icons.confirmation_number_outlined, color: Color(0xFF7B1FA2)),
-          title: const Text('Voucher Saya (Milikmu)', style: TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text('${ctrl.myUserVouchers.where((v) => v.isAvailable).length} voucher tersedia • Siap digunakan'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _openMyVouchersPage,
-        ),
-      ),
-
-      Card(child: ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Kalender bulanan, misi harian & permanen'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))))),
-      Card(child: ListTile(leading: const Icon(Icons.location_on_outlined, color: Colors.redAccent), title: const Text('Lokasi Cabang & Rute Peta', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('OpenStreetMap, jarak GPS & petunjuk arah'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))))),
-      Card(child: ListTile(leading: const Icon(Icons.support_agent, color: Colors.green), title: const Text('Bantuan & Aduan', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Hubungi Admin 2S Service via WhatsApp'), trailing: const Icon(Icons.chevron_right), onTap: _openHelpAndComplaintsWa)),
-      const SizedBox(height: 10),
-      Container(padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16), child: Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Program Afiliasi 2S', style: TextStyle(fontWeight: FontWeight.w800)), Text('${u.referralCode} • Komisi 10%', style: const TextStyle(fontSize: 12, color: DashTheme.primary, fontWeight: FontWeight.w700))])),
-        FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF6A1B9A)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))), child: const Text('Buka')),
-      ])),
-      const SizedBox(height: 12),
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: _cardDeco(r: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Verifikasi Gmail (+50 Poin)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: DashTheme.textDark)),
-            const SizedBox(height: 6),
-            if (u.isEmailVerified && u.email.isNotEmpty)
-              Row(
-                children: [
-                  const Icon(Icons.check_circle, color: Color(0xFF1E8E3E), size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Color(0xFF1E8E3E), fontWeight: FontWeight.w800, fontSize: 13))),
-                ],
-              )
-            else ...[
-              const Text('Verifikasi akun Gmail Anda via Firebase Authentication untuk klaim +50 Member Poin.', style: TextStyle(fontSize: 12, color: DashTheme.textMuted)),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity, height: 44,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(backgroundColor: Colors.white, side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                  onPressed: _verifyingGoogle
-                      ? null
-                      : () async {
-                          setState(() => _verifyingGoogle = true);
-                          final err = await ctrl.verifyEmailWithGoogle();
-                          if (!mounted) return;
-                          setState(() => _verifyingGoogle = false);
-                          if (err != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                          else ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Selamat! Akun Gmail Anda berhasil diverifikasi (+50 Poin).')));
-                        },
-                  child: _verifyingGoogle ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFDB4437))), SizedBox(width: 8), Text('Verifikasi dengan Gmail / Google', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: DashTheme.textDark))]),
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Setor Kas ke Owner / Bank'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Sisa kas tunai laci saat ini: ${widget.ctrl.formatRupiah(currentCash)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
+                const SizedBox(height: 4),
+                const Text('Setor mengurangi kas tunai laci, tetapi TIDAK mengurangi laba bersih usaha.', style: TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountC,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Nominal Setoran (Rp)',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: currentCash > 0 ? TextButton(onPressed: () => setDlg(() => amountC.text = currentCash.toString()), child: const Text('Semua', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold))) : null,
+                  ),
                 ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MissionDetailPage(ctrl: ctrl, missionId: 'perm_verify_email'))),
-                child: const Text('Atau verifikasi lewat Link Email >', style: TextStyle(fontSize: 12)),
-              ),
-            ],
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: tujuan,
+                  decoration: const InputDecoration(labelText: 'Tujuan Setoran', border: OutlineInputBorder()),
+                  items: ['Setor Tunai ke Owner', 'Setor ke Rekening Bank', 'Setor Brankas Toko'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                  onChanged: (v) => setDlg(() => tujuan = v ?? tujuan),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: noteC, decoration: const InputDecoration(labelText: 'Catatan (Opsional)', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Tanggal: ${_formatDateShort(pickedDate)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final d = await showDatePicker(context: ctx, initialDate: pickedDate, firstDate: DateTime(2023), lastDate: DateTime.now().add(const Duration(days: 7)));
+                        if (d != null) setDlg(() => pickedDate = DateTime(d.year, d.month, d.day, DateTime.now().hour, DateTime.now().minute));
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: const Text('Ubah Tgl'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.purple),
+              onPressed: () async {
+                final amt = int.tryParse(amountC.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
+                if (amt <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Masukkan nominal setoran > 0.')));
+                  return;
+                }
+                if (amt > currentCash) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Nominal setor melebihi sisa kas laci (${widget.ctrl.formatRupiah(currentCash)}).')));
+                  return;
+                }
+                await widget.ctrl.addCashLedger(title: tujuan, type: 'SETOR', amount: amt, category: 'Setoran', note: noteC.text, createdAt: pickedDate);
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Setoran ${widget.ctrl.formatRupiah(amt)} berhasil dicatat!')));
+              },
+              child: const Text('Konfirmasi Setor'),
+            ),
           ],
         ),
-      ),
-      const SizedBox(height: 16),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text('Peringkat Member (Top 10)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
-          GestureDetector(
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))),
-            child: const Text('Lihat Top 50 >', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DashTheme.primary)),
-          ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      ...List.generate(widget.ctrl.leaderboard.take(10).length, (i) {
-        final item = widget.ctrl.leaderboard[i];
-        return Card(child: ListTile(dense: true, leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}', style: const TextStyle(color: DashTheme.primary, fontWeight: FontWeight.bold))), title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Tier: ${item['tier']}'), trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber))));
-      }),
-    ]);
-  }
-
-  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) => Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-          if (onSeeAll != null)
-            GestureDetector(onTap: onSeeAll, child: const Text('Lihat Semua >', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DashTheme.primary))),
-        ],
-      );
-
-  Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color? bg}) {
-    final color = bg ?? DashTheme.primary;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(color: color.withValues(alpha: onTap == null ? 0.45 : 1.0), borderRadius: BorderRadius.circular(10)),
-        child: Icon(icon, color: Colors.white, size: 18),
       ),
     );
   }
 
-  Widget _statCard(IconData icon, Color color, String value, String label) => Expanded(child: _statCardInner(icon, color, value, label));
+  Future<void> _confirmDeleteLedger(String id, String title) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Catatan Kas?'),
+        content: Text('Yakin hapus "$title"? Saldo kas & laporan akan otomatis dihitung ulang.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.red), onPressed: () => Navigator.pop(ctx, true), child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await widget.ctrl.deleteCashLedger(id);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Catatan kas dihapus.')));
+    }
+  }
 
-  Widget _statCardInner(IconData icon, Color color, String value, String label) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: _cardDeco(r: 14),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(height: 4),
-          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-          Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: DashTheme.textMuted)),
-        ]),
-      );
+  Widget _buildServiceManagementTab() {
+    final ctrl = widget.ctrl;
+    final allSrv = ctrl.services;
+    final filtered = _searchQuery.isEmpty
+        ? allSrv
+        : allSrv.where((s) => s.id.toLowerCase().contains(_searchQuery) || s.invoiceNo.toLowerCase().contains(_searchQuery) || s.fullDeviceName.toLowerCase().contains(_searchQuery) || s.customerName.toLowerCase().contains(_searchQuery) || s.customerPhone.toLowerCase().contains(_searchQuery)).toList();
 
-  void _showCheckoutDialog(StoreProduct p) {
-    bool usePts = true; String delivery = 'Ambil di Toko'; final voucherC = TextEditingController();
-    showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) => AlertDialog(
-      title: Text('Beli ${p.name}'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Harga: ${widget.ctrl.formatRupiah(p.finalPrice)}', style: const TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8), TextField(controller: voucherC, decoration: const InputDecoration(labelText: 'Kode Voucher (Opsional)', border: OutlineInputBorder())),
-        const SizedBox(height: 8), DropdownButtonFormField<String>(value: delivery, decoration: const InputDecoration(labelText: 'Pengambilan', border: OutlineInputBorder()), items: ['Ambil di Toko', 'Kirim Kurir'].map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(), onChanged: (v) => setDlg(() => delivery = v ?? 'Ambil di Toko')),
-        CheckboxListTile(contentPadding: EdgeInsets.zero, title: Text('Tukar Poin (${widget.ctrl.currentUser!.points} pts)'), value: usePts, onChanged: (v) => setDlg(() => usePts = v ?? true)),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')), FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () async { final msg = await widget.ctrl.checkoutProduct(p, usePoints: usePts, voucherCode: voucherC.text, deliveryType: delivery); if (ctx.mounted) Navigator.pop(ctx); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg))); }, child: const Text('Konfirmasi Beli'))],
-    )));
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+      children: [
+        Container(
+          height: 46,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: JpColors.inputBorder)),
+          child: TextField(
+            controller: _searchC,
+            onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              icon: const Icon(Icons.search, color: JpColors.orange, size: 20),
+              hintText: 'Cari no. service, nota, nama, atau HP...',
+              suffixIcon: _searchQuery.isNotEmpty ? IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }) : null,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: JpColors.orange, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  onPressed: () => _openCreateNota(),
+                  icon: const Icon(Icons.note_add, size: 18),
+                  label: const Text('Tambah Nota', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: JpColors.navy, side: const BorderSide(color: JpColors.navy, width: 1.3), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  onPressed: _scanAndOpenNota,
+                  icon: const Icon(Icons.qr_code_scanner, size: 18),
+                  label: const Text('Scan QR Nota', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text('Antrean Servis (${filtered.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        const SizedBox(height: 8),
+        if (filtered.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Belum ada data servis.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted))))
+        else
+          ...filtered.map((s) => Card(
+                margin: const EdgeInsets.only(bottom: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('${s.invoiceNo} (${s.id})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: JpColors.navy)),
+                          Chip(label: Text(s.status, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)), backgroundColor: s.status == 'Selesai' || s.status == 'Diambil' ? Colors.green.withValues(alpha: 0.15) : Colors.orange.withValues(alpha: 0.15)),
+                        ],
+                      ),
+                      Text('Pelanggan: ${s.customerName.isEmpty ? "-" : s.customerName} • ${s.customerPhone}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF1E56A0))),
+                      Text('Unit: ${s.fullDeviceName} • Keluhan: ${s.complaint}', style: const TextStyle(fontSize: 12, color: Colors.black87)),
+                      Text('Biaya: ${ctrl.formatRupiah(s.totalCost)} • Bayar: ${s.paymentStatus} (${ctrl.formatRupiah(s.paidAmount)}) • ${s.paymentMethod}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(backgroundColor: JpColors.navy, padding: EdgeInsets.zero),
+                              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: ctrl, order: s, isAdmin: true))),
+                              icon: const Icon(Icons.tune, size: 16),
+                              label: const Text('Update Progres & Sparepart', style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (!s.customerPhone.startsWith('TEMP-'))
+                            IconButton(tooltip: 'Kirim e-Nota WA', onPressed: () => sendServiceNotaWa(ctrl, s), icon: const Icon(Icons.chat, color: Colors.green)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              )),
+      ],
+    );
+  }
+
+  Widget _buildCustomersTab() {
+    final custs = widget.ctrl.allCustomers;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Daftar Pelanggan & Member 2S', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        const SizedBox(height: 4),
+        Text('Total terdaftar: ${custs.length} member', style: const TextStyle(color: JpColors.navyMuted, fontSize: 12.5)),
+        const SizedBox(height: 14),
+        if (custs.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Belum ada pelanggan terdaftar.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted))))
+        else
+          ...custs.map((c) => Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: ListTile(
+                  leading: CircleAvatar(backgroundImage: c.photoUrl.isNotEmpty ? NetworkImage(c.photoUrl) : null, child: c.photoUrl.isEmpty ? const Icon(Icons.person) : null),
+                  title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  subtitle: Text('WA: ${c.phone} • Referral: ${c.referralCode}\nPoin: ${c.points} pts • Tier: ${c.tier}', style: const TextStyle(fontSize: 12)),
+                  isThreeLine: true,
+                  trailing: IconButton(
+                    icon: const Icon(Icons.chat, color: Colors.green),
+                    onPressed: () async {
+                      final phone = widget.ctrl.normalizePhone(c.phone);
+                      await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent("Halo Kak ${c.name}, kami dari Admin 2S Service HP...")}'), mode: LaunchMode.externalApplication);
+                    },
+                  ),
+                ),
+              )),
+      ],
+    );
+  }
+
+  Widget _buildStoreManagementTab() {
+    final ctrl = widget.ctrl;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text('Kelola Store & Pesanan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
+            FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: _showAddProductDialog, icon: const Icon(Icons.add, size: 16), label: const Text('Tambah Produk')),
+          ],
+        ),
+        const SizedBox(height: 14),
+        const Text('Katalog Produk Aktif', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        ...ctrl.products.map((p) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(p.photoUrl, width: 46, height: 46, fit: BoxFit.cover)) : const CircleAvatar(child: Icon(Icons.shopping_bag)),
+                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${p.category} • Stok: ${p.stock} • ${ctrl.formatRupiah(p.finalPrice)}'),
+                trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => ctrl.deleteProduct(p.id)),
+              ),
+            )),
+        const SizedBox(height: 16),
+        const Text('Pesanan Masuk dari Pelanggan', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        if (ctrl.storeOrders.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Belum ada pesanan Store masuk.')))
+        else
+          ...ctrl.storeOrders.map((o) => Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  title: Text('${o.orderNo} • ${o.productName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  subtitle: Text('Pemesan: ${o.customerName} (${o.customerPhone}) • ${ctrl.formatRupiah(o.finalTotal)} (${o.deliveryType})'),
+                  trailing: DropdownButton<String>(
+                    value: o.status,
+                    items: ['Menunggu', 'Diproses', 'Siap Diambil', 'Selesai'].map((st) => DropdownMenuItem(value: st, child: Text(st))).toList(),
+                    onChanged: (v) { if (v != null) ctrl.updateStoreOrderStatus(o, v); },
+                  ),
+                ),
+              )),
+      ],
+    );
+  }
+
+  Widget _buildSettingsTab() {
+    final ctrl = widget.ctrl;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Pengaturan & Pemasaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
+        const SizedBox(height: 14),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(Icons.payments_rounded, color: Color(0xFF7B1FA2)),
+            title: const Text('Validasi Penarikan Komisi', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.pendingWithdrawalsCount} pengajuan menunggu validasi transfer'),
+            trailing: ctrl.pendingWithdrawalsCount > 0
+                ? Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(color: Colors.deepOrange, borderRadius: BorderRadius.circular(12)),
+                    child: Text('${ctrl.pendingWithdrawalsCount}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5)),
+                  )
+                : const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminAffiliatePage(ctrl: ctrl))),
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(Icons.edit_location_alt, color: Colors.redAccent),
+            title: const Text('Kelola Lokasi Cabang & Peta', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.branches.length} cabang • OpenStreetMap, Rute & Google Maps'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminBranchesPage(ctrl: ctrl))),
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(Icons.stars_rounded, color: JpColors.gold),
+            title: const Text('Kelola Misi, Check-in & Member Point', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.missionConfigs.length} misi • Tabel Sen–Min & Ledger'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminLoyaltyPage(ctrl: ctrl))),
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(Icons.local_offer, color: DashTheme.primary),
+            title: const Text('Kelola Banner Promo & Event', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.promos.length} banner tersimpan di Firestore'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoListPage(ctrl: ctrl, primaryColor: DashTheme.primary, onNavigateInternal: (_) {}))),
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(Icons.confirmation_number, color: Colors.purple),
+            title: const Text('Buat Voucher Diskon / Tukar Poin Baru', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.vouchers.length} voucher aktif di katalog Store'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _showAddVoucherDialog,
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(Icons.wallpaper, color: Colors.blue),
+            title: const Text('Kelola Splash Screen Real-Time', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('Aktif: ${ctrl.splashConfig.type.toUpperCase()} (${ctrl.splashConfig.durationSeconds}s)'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SplashAdminPage(ctrl: ctrl))),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showAddProductDialog() {
+    final nameC = TextEditingController(), catC = TextEditingController(text: 'Aksesoris'), priceC = TextEditingController(text: '50000'), discC = TextEditingController(text: '10'), stockC = TextEditingController(text: '10');
+    String photoUrl = ''; bool uploading = false;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Tambah Produk Store'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Produk')),
+                TextField(controller: catC, decoration: const InputDecoration(labelText: 'Kategori')),
+                TextField(controller: priceC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga (Rp)')),
+                TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Diskon (%)')),
+                TextField(controller: stockC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok')),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: uploading
+                      ? null
+                      : () async {
+                          setDlg(() => uploading = true);
+                          final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products');
+                          if (ctx.mounted) setDlg(() { uploading = false; if (res?.url != null) photoUrl = res!.url!; });
+                        },
+                  icon: const Icon(Icons.image),
+                  label: Text(photoUrl.isEmpty ? 'Upload Foto Produk' : 'Foto OK'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              onPressed: uploading
+                  ? null
+                  : () async {
+                      if (nameC.text.trim().isEmpty) return;
+                      await widget.ctrl.addProduct(name: nameC.text, category: catC.text, price: int.tryParse(priceC.text) ?? 50000, discountPercent: int.tryParse(discC.text) ?? 0, stock: int.tryParse(stockC.text) ?? 10, photoUrl: photoUrl);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddVoucherDialog() {
+    final titleC = TextEditingController(text: 'Voucher Diskon Rp 20.000');
+    final codeC = TextEditingController(text: 'DISKON20K');
+    final discC = TextEditingController(text: '20000');
+    final minC = TextEditingController(text: '60000');
+    final pointCostC = TextEditingController(text: '200');
+    final validDaysC = TextEditingController(text: '30');
+    final quotaC = TextEditingController(text: '100');
+    final maxUserC = TextEditingController(text: '2');
+    final termsC = TextEditingController(text: 'Berlaku 30 hari sejak penukaran.');
+    String applicableTo = 'Semua';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Buat Voucher Diskon Baru'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: titleC, decoration: const InputDecoration(labelText: 'Nama / Judul Voucher', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher (misal: DISKON20K)', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)', border: OutlineInputBorder()))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min. Belanja (Rp)', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: pointCostC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Biaya Poin (Tukar)', border: OutlineInputBorder(), helperText: '0 = Gratis/Klaim'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: validDaysC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Masa Berlaku (Hari)', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: quotaC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total Kuota Voucher', border: OutlineInputBorder(), helperText: '-1 = Tanpa Batas'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: maxUserC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Maks Tukar / User', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: applicableTo,
+                  decoration: const InputDecoration(labelText: 'Berlaku Khusus Transaksi', border: OutlineInputBorder()),
+                  items: ['Semua', 'Store', 'Servis'].map((a) => DropdownMenuItem(value: a, child: Text(a))).toList(),
+                  onChanged: (v) => setDlg(() => applicableTo = v ?? 'Semua'),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: termsC, maxLines: 2, decoration: const InputDecoration(labelText: 'Ketentuan Voucher', border: OutlineInputBorder())),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              onPressed: () async {
+                if (codeC.text.trim().isEmpty) return;
+                await widget.ctrl.addVoucher(
+                  title: titleC.text.trim(),
+                  code: codeC.text.trim().toUpperCase(),
+                  discountAmount: int.tryParse(discC.text) ?? 20000,
+                  minSpend: int.tryParse(minC.text) ?? 0,
+                  pointCost: int.tryParse(pointCostC.text) ?? 0,
+                  validDays: int.tryParse(validDaysC.text) ?? 30,
+                  quota: int.tryParse(quotaC.text) ?? -1,
+                  maxPerUser: int.tryParse(maxUserC.text) ?? 1,
+                  applicableTo: applicableTo,
+                  terms: termsC.text.trim(),
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Voucher baru berhasil ditambahkan ke katalog Store!')),
+                  );
+                }
+              },
+              child: const Text('Simpan Voucher'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
