@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'admin_affiliate_page.dart';
 import 'admin_branches_page.dart';
 import 'admin_loyalty_page.dart';
 import 'app_config.dart';
@@ -30,7 +31,7 @@ class _DailyAuditEntry {
   final Color color;
   final int amount;
   final bool isPositive;
-  final String categoryType; // 'SERVICE', 'IN', 'OUT', 'OWNER', 'SETOR'
+  final String categoryType;
   final String? ledgerId;
 
   const _DailyAuditEntry({
@@ -55,13 +56,12 @@ class AdminDashboardShell extends StatefulWidget {
 }
 
 class _AdminDashboardShellState extends State<AdminDashboardShell> {
-  int _tab = 0; // 0: Buku Kas, 1: Servis & Kasir, 2: Pelanggan, 3: Store, 4: Pengaturan
+  int _tab = 0;
   String _searchQuery = '';
   final _searchC = TextEditingController();
 
-  // Filter Pembukuan
-  String _ledgerFilterMode = 'today'; // 'today', 'date', 'month', 'range', 'all'
-  String _ledgerTypeFilter = 'ALL'; // 'ALL', 'SERVICE', 'IN', 'OUT', 'OWNER_SETOR'
+  String _ledgerFilterMode = 'today';
+  String _ledgerTypeFilter = 'ALL';
   DateTime _selectedDate = DateTime.now();
   DateTimeRange? _selectedRange;
 
@@ -165,9 +165,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     );
   }
 
-  // ==========================================================================
-  // TAB 0: BUKU KAS, SETOR KAS, & PEMBUKUAN RINCI PER HARI
-  // ==========================================================================
   (DateTime?, DateTime?, String) _resolveFilterRange() {
     final now = DateTime.now();
     if (_ledgerFilterMode == 'today') {
@@ -797,9 +794,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     }
   }
 
-  // ==========================================================================
-  // TAB 1: MANAJEMEN SERVIS & KASIR
-  // ==========================================================================
   Widget _buildServiceManagementTab() {
     final ctrl = widget.ctrl;
     final allSrv = ctrl.services;
@@ -901,9 +895,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     );
   }
 
-  // ==========================================================================
-  // TAB 2: DATABASE PELANGGAN
-  // ==========================================================================
   Widget _buildCustomersTab() {
     final custs = widget.ctrl.allCustomers;
     return ListView(
@@ -937,9 +928,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     );
   }
 
-  // ==========================================================================
-  // TAB 3: STORE & PESANAN
-  // ==========================================================================
   Widget _buildStoreManagementTab() {
     final ctrl = widget.ctrl;
     return ListView(
@@ -956,6 +944,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         const Text('Katalog Produk Aktif', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         ...ctrl.products.map((p) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(p.photoUrl, width: 46, height: 46, fit: BoxFit.cover)) : const CircleAvatar(child: Icon(Icons.shopping_bag)),
                 title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -963,13 +952,14 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                 trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => ctrl.deleteProduct(p.id)),
               ),
             )),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         const Text('Pesanan Masuk dari Pelanggan', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         if (ctrl.storeOrders.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Belum ada pesanan Store masuk.')))
         else
           ...ctrl.storeOrders.map((o) => Card(
+                margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   title: Text('${o.orderNo} • ${o.productName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                   subtitle: Text('Pemesan: ${o.customerName} (${o.customerPhone}) • ${ctrl.formatRupiah(o.finalTotal)} (${o.deliveryType})'),
@@ -984,9 +974,6 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     );
   }
 
-  // ==========================================================================
-  // TAB 4: PENGATURAN TOKO
-  // ==========================================================================
   Widget _buildSettingsTab() {
     final ctrl = widget.ctrl;
     return ListView(
@@ -995,15 +982,33 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         const Text('Pengaturan & Pemasaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 14),
         Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(Icons.payments_rounded, color: Color(0xFF7B1FA2)),
+            title: const Text('Validasi Penarikan Komisi', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.pendingWithdrawalsCount} pengajuan menunggu validasi transfer'),
+            trailing: ctrl.pendingWithdrawalsCount > 0
+                ? Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(color: Colors.deepOrange, borderRadius: BorderRadius.circular(12)),
+                    child: Text('${ctrl.pendingWithdrawalsCount}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5)),
+                  )
+                : const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminAffiliatePage(ctrl: ctrl))),
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
             leading: const Icon(Icons.edit_location_alt, color: Colors.redAccent),
             title: const Text('Kelola Lokasi Cabang & Peta', style: TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('${ctrl.branches.length} cabang • OpenStreetMap & Rute'),
+            subtitle: Text('${ctrl.branches.length} cabang • OpenStreetMap, Rute & Google Maps'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminBranchesPage(ctrl: ctrl))),
           ),
         ),
         Card(
+          margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
             leading: const Icon(Icons.stars_rounded, color: JpColors.gold),
             title: const Text('Kelola Misi, Check-in & Member Point', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -1013,6 +1018,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ),
         ),
         Card(
+          margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
             leading: const Icon(Icons.local_offer, color: DashTheme.primary),
             title: const Text('Kelola Banner Promo & Event', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -1022,6 +1028,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ),
         ),
         Card(
+          margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
             leading: const Icon(Icons.confirmation_number, color: Colors.purple),
             title: const Text('Buat Voucher Diskon Baru', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -1031,6 +1038,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ),
         ),
         Card(
+          margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
             leading: const Icon(Icons.wallpaper, color: Colors.blue),
             title: const Text('Kelola Splash Screen Real-Time', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -1062,11 +1070,13 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                 TextField(controller: stockC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok')),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  onPressed: uploading ? null : () async {
-                    setDlg(() => uploading = true);
-                    final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products');
-                    if (ctx.mounted) setDlg(() { uploading = false; if (res?.url != null) photoUrl = res!.url!; });
-                  },
+                  onPressed: uploading
+                      ? null
+                      : () async {
+                          setDlg(() => uploading = true);
+                          final res = await CloudinaryService.pickAndUpload(ctx, folder: '2s_member/products');
+                          if (ctx.mounted) setDlg(() { uploading = false; if (res?.url != null) photoUrl = res!.url!; });
+                        },
                   icon: const Icon(Icons.image),
                   label: Text(photoUrl.isEmpty ? 'Upload Foto Produk' : 'Foto OK'),
                 ),
@@ -1076,11 +1086,13 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
             FilledButton(
-              onPressed: uploading ? null : () async {
-                if (nameC.text.trim().isEmpty) return;
-                await widget.ctrl.addProduct(name: nameC.text, category: catC.text, price: int.tryParse(priceC.text) ?? 50000, discountPercent: int.tryParse(discC.text) ?? 0, stock: int.tryParse(stockC.text) ?? 10, photoUrl: photoUrl);
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
+              onPressed: uploading
+                  ? null
+                  : () async {
+                      if (nameC.text.trim().isEmpty) return;
+                      await widget.ctrl.addProduct(name: nameC.text, category: catC.text, price: int.tryParse(priceC.text) ?? 50000, discountPercent: int.tryParse(discC.text) ?? 0, stock: int.tryParse(stockC.text) ?? 10, photoUrl: photoUrl);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
               child: const Text('Simpan'),
             ),
           ],
