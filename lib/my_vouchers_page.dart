@@ -1,8 +1,82 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'auth_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
+
+class _VoucherCountdownBadge extends StatefulWidget {
+  final DateTime expiresAt;
+  const _VoucherCountdownBadge({required this.expiresAt});
+
+  @override
+  State<_VoucherCountdownBadge> createState() => _VoucherCountdownBadgeState();
+}
+
+class _VoucherCountdownBadgeState extends State<_VoucherCountdownBadge> {
+  Timer? _timer;
+  Duration _left = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _recalc();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _recalc());
+  }
+
+  @override
+  void didUpdateWidget(covariant _VoucherCountdownBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.expiresAt != widget.expiresAt) _recalc();
+  }
+
+  void _recalc() {
+    final diff = widget.expiresAt.difference(DateTime.now());
+    if (!mounted) return;
+    setState(() => _left = diff.isNegative ? Duration.zero : diff);
+    if (diff.isNegative) _timer?.cancel();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_left <= Duration.zero) {
+      return const Text('❌ Masa berlaku habis', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.red));
+    }
+    final d = _left.inDays;
+    final h = (_left.inHours % 24).toString().padLeft(2, '0');
+    final m = (_left.inMinutes % 60).toString().padLeft(2, '0');
+    final s = (_left.inSeconds % 60).toString().padLeft(2, '0');
+    final urgent = d < 3;
+    final col = urgent ? Colors.deepOrange : const Color(0xFF1E8E3E);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: col.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: col.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.timer_outlined, size: 12, color: col),
+          const SizedBox(width: 4),
+          Text(
+            'Sisa: $d Hr $h:$m:$s',
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: col),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class MyVouchersPage extends StatefulWidget {
   final AppDataController ctrl;
@@ -33,6 +107,42 @@ class _MyVouchersPageState extends State<MyVouchersPage> with SingleTickerProvid
     Clipboard.setData(ClipboardData(text: code));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Kode voucher "$code" disalin!')),
+    );
+  }
+
+  void _showVoucherQrDialog(UserVoucher v) {
+    final phone = widget.ctrl.currentUser?.phone ?? '';
+    final payload = '2SVOUCHER|$phone|${v.id}|${v.code}';
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Tunjukkan ke Kasir 2S', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: JpColors.navy)),
+              const SizedBox(height: 4),
+              Text(v.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: JpColors.orange)),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: JpColors.gold, width: 2)),
+                child: QrImageView(data: payload, version: QrVersions.auto, size: 185, backgroundColor: Colors.white),
+              ),
+              const SizedBox(height: 10),
+              SelectableText(v.code, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 1, color: Color(0xFF1E56A0))),
+              const SizedBox(height: 6),
+              Text('Potongan ${widget.ctrl.formatRupiah(v.discountAmount)} • Min. ${widget.ctrl.formatRupiah(v.minSpend)}', style: const TextStyle(fontSize: 11.5, color: JpColors.navyMuted)),
+              const SizedBox(height: 6),
+              _VoucherCountdownBadge(expiresAt: v.expiresAt),
+              const SizedBox(height: 14),
+              SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup'))),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -267,6 +377,10 @@ class _MyVouchersPageState extends State<MyVouchersPage> with SingleTickerProvid
                           color: isHistory ? Colors.grey : JpColors.orange,
                         ),
                       ),
+                      if (!isHistory) ...[
+                        const SizedBox(height: 5),
+                        _VoucherCountdownBadge(expiresAt: v.expiresAt),
+                      ],
                     ],
                   ),
                 ),
@@ -288,9 +402,9 @@ class _MyVouchersPageState extends State<MyVouchersPage> with SingleTickerProvid
                           SelectableText(
                             v.code,
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w900,
-                              letterSpacing: 0.8,
+                              letterSpacing: 0.6,
                               color: isHistory ? Colors.grey[600] : const Color(0xFF1E56A0),
                             ),
                           ),
@@ -306,20 +420,33 @@ class _MyVouchersPageState extends State<MyVouchersPage> with SingleTickerProvid
                     ],
                   ),
                 ),
-                if (!isHistory)
+                if (!isHistory) ...[
                   SizedBox(
                     height: 32,
-                    child: OutlinedButton.icon(
+                    child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         backgroundColor: Colors.white,
                         side: const BorderSide(color: JpColors.orange),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
                       onPressed: () => _copyCode(v.code),
-                      icon: const Icon(Icons.copy, size: 13, color: JpColors.orange),
-                      label: const Text('Salin', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: JpColors.orange)),
+                      child: const Text('Salin', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: JpColors.orange)),
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    height: 32,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: JpColors.navy,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      onPressed: () => _showVoucherQrDialog(v),
+                      icon: const Icon(Icons.qr_code_2, size: 15),
+                      label: const Text('QR Kasir', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
