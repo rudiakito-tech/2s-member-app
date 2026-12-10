@@ -16,12 +16,8 @@ class BranchItem {
   final double latitude, longitude;
   final bool isActive;
   final int sortOrder;
-  final String photoUrl;
-  final String city;
+  final String photoUrl, city, storeArea, description, mapsUrl;
   final bool isMainBranch;
-  final String storeArea;
-  final String description;
-  final String mapsUrl;
 
   const BranchItem({
     required this.id,
@@ -43,18 +39,9 @@ class BranchItem {
 }
 
 class AffiliateWithdrawal {
-  final String id;
-  final String withdrawalNo;
-  final String userId;
-  final String userName;
-  final String userPhone;
-  final int amount; // dalam Rupiah
-  final String paymentMethod; // DANA, GoPay, ShopeePay, BCA, BRI, dll.
-  final String accountNumber; // No HP E-wallet atau No Rekening
-  final String accountHolderName; // Nama pemilik rekening
-  final String status; // 'Menunggu', 'Diproses', 'Selesai', 'Ditolak'
-  final String adminNote;
-  final String proofPhotoUrl;
+  final String id, withdrawalNo, userId, userName, userPhone;
+  final int amount;
+  final String paymentMethod, accountNumber, accountHolderName, status, adminNote, proofPhotoUrl;
   final DateTime createdAt;
   final DateTime? processedAt;
 
@@ -123,8 +110,7 @@ class MemberUser {
   String birthDate, city, gender, referredBy, lastCheckInDateKey, lastSpinDateKey;
   bool isEmailVerified, isWaVerified, emailMissionClaimed, profileCompleted, firstReferralRewarded;
   int points, gameCoins, checkInStreak, totalCheckIns, extraGameStoreDiscount;
-  int affiliateBalance; // Saldo komisi siap tarik (Rp)
-  int totalAffiliateWithdrawn; // Total komisi yang sudah pernah ditarik (Rp)
+  int affiliateBalance, totalAffiliateWithdrawn;
   DateTime? lastCheckInDate, lastSpinDate;
   List<String> claimedDailyMissions;
 
@@ -260,11 +246,62 @@ class StoreProduct {
   int get finalPrice => (price * (100 - discountPercent) / 100).round();
 }
 
+/// Voucher yang tersedia di Store (dapat ditukar dengan Member Point sesuai ketentuan)
 class VoucherItem {
-  final String id, code;
-  final int discountAmount, minSpend;
+  final String id, code, title, description, terms, applicableTo;
+  final int discountAmount, minSpend, pointCost, validDays, maxPerUser, quota, redeemedCount;
   final bool isActive;
-  VoucherItem({required this.id, required this.code, required this.discountAmount, required this.minSpend, this.isActive = true});
+
+  VoucherItem({
+    required this.id,
+    required this.code,
+    this.title = '',
+    this.description = '',
+    this.terms = '',
+    this.applicableTo = 'Semua',
+    required this.discountAmount,
+    required this.minSpend,
+    this.pointCost = 0,
+    this.validDays = 30,
+    this.maxPerUser = 1,
+    this.quota = -1,
+    this.redeemedCount = 0,
+    this.isActive = true,
+  });
+
+  String get displayTitle => title.trim().isNotEmpty ? title.trim() : 'Voucher Diskon $code';
+  bool get hasQuota => quota < 0 || redeemedCount < quota;
+}
+
+/// Voucher yang sudah dimiliki oleh Member (Tersedia / Sudah Digunakan / Kadaluarsa)
+class UserVoucher {
+  final String id, voucherId, code, title, description, terms, applicableTo, status, usedRef;
+  final int discountAmount, minSpend, pointsSpent;
+  final DateTime redeemedAt, expiresAt;
+  final DateTime? usedAt;
+
+  const UserVoucher({
+    required this.id,
+    required this.voucherId,
+    required this.code,
+    required this.title,
+    this.description = '',
+    this.terms = '',
+    this.applicableTo = 'Semua',
+    required this.discountAmount,
+    required this.minSpend,
+    this.pointsSpent = 0,
+    required this.status,
+    this.usedRef = '',
+    required this.redeemedAt,
+    required this.expiresAt,
+    this.usedAt,
+  });
+
+  bool get isUsed => status == 'used';
+  bool get isExpired => !isUsed && DateTime.now().isAfter(expiresAt);
+  bool get isAvailable => status == 'available' && !isExpired;
+  String get statusLabel => isUsed ? 'Sudah Digunakan' : (isExpired ? 'Kadaluarsa' : 'Tersedia');
 }
 
 class StoreOrder {
