@@ -8,11 +8,13 @@ import 'app_config.dart';
 import 'auth_page.dart';
 import 'checkin_mission_page.dart';
 import 'cloudinary_service.dart';
+import 'create_nota_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
 import 'leaderboard_page.dart';
 import 'menu_layanan_page.dart';
 import 'mission_detail_page.dart';
+import 'my_vouchers_page.dart';
 import 'point_history_page.dart';
 import 'promo_page.dart';
 import 'qr_member_widgets.dart';
@@ -85,6 +87,22 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       );
 
+  void _openMyVouchersPage() {
+    if (widget.ctrl.isGuest) return _promptLogin('melihat Voucher Saya');
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MyVouchersPage(
+          ctrl: widget.ctrl,
+          onGoToStore: (cat) => setState(() {
+            _selectedCategory = cat;
+            _navIndex = 1;
+          }),
+        ),
+      ),
+    );
+  }
+
   void _onCenter2STap() {
     if (widget.ctrl.isGuest) return _promptLogin('mengakses fitur member 2S');
     final u = widget.ctrl.currentUser!;
@@ -96,6 +114,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Wrap(children: [
             ListTile(leading: const Icon(Icons.qr_code_2, color: JpColors.navy), title: const Text('QR Profil Saya'), onTap: () { Navigator.pop(ctx); showMemberQrDialog(context, u); }),
+            ListTile(leading: const Icon(Icons.confirmation_number_outlined, color: Color(0xFF7B1FA2)), title: const Text('Voucher Saya (Milikmu)'), onTap: () { Navigator.pop(ctx); _openMyVouchersPage(); }),
             ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.emoji_events_rounded, color: JpColors.gold), title: const Text('Peringkat Member 2S'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))); }),
             ListTile(leading: const Icon(Icons.location_on_outlined, color: Colors.redAccent), title: const Text('Lokasi Cabang & Rute'), onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: widget.ctrl))); }),
@@ -144,7 +163,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     if (id == 'affiliasi') { Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))); return; }
     if (id == 'checkin_misi') { Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: widget.ctrl))); return; }
     if (id == 'peringkat') { Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))); return; }
-    if (id == 'voucher') { setState(() { _selectedCategory = 'Voucher'; _navIndex = 1; }); return; }
+    if (id == 'voucher') { _openMyVouchersPage(); return; }
     if (id == 'store') { setState(() { _selectedCategory = 'Semua'; _navIndex = 1; }); return; }
     if (id == 'mini_game') { setState(() { _selectedCategory = 'Game'; _navIndex = 1; }); return; }
     if (id == 'point_saya') { _openPointHistory(); return; }
@@ -175,6 +194,73 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     SystemNavigator.pop();
   }
 
+  Future<void> _confirmRedeemVoucher(VoucherItem v) async {
+    final ctrl = widget.ctrl;
+    if (ctrl.isGuest) return _promptLogin('menukar voucher dengan poin');
+
+    final curPoints = ctrl.currentUser?.points ?? 0;
+    if (curPoints < v.pointCost) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Member Point Anda (${curPoints} pts) tidak mencukupi untuk menukar voucher ini (butuh ${v.pointCost} pts).')),
+      );
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Tukar ${v.pointCost} Poin?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(v.displayTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const SizedBox(height: 6),
+            Text('Diskon: ${ctrl.formatRupiah(v.discountAmount)} • Min. Belanja: ${ctrl.formatRupiah(v.minSpend)}'),
+            Text('Masa Berlaku: ${v.validDays} Hari • Berlaku untuk: ${v.applicableTo}'),
+            if (v.terms.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text('Ketentuan: ${v.terms}', style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
+            ],
+            const Divider(height: 16),
+            Text('Poin Anda akan berkurang ${v.pointCost} poin dan voucher akan otomatis masuk ke "Voucher Saya".', style: const TextStyle(fontSize: 12)),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: DashTheme.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Konfirmasi Tukar'),
+          ),
+        ],
+      ),
+    );
+
+    if (ok == true) {
+      final err = await ctrl.redeemStoreVoucher(v);
+      if (mounted) {
+        if (err == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Berhasil menukar ${v.pointCost} poin! Voucher "${v.displayTitle}" masuk ke Voucher Saya.'),
+              backgroundColor: const Color(0xFF1E8E3E),
+              action: SnackBarAction(
+                label: 'Lihat',
+                textColor: Colors.white,
+                onPressed: _openMyVouchersPage,
+              ),
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(err), backgroundColor: Colors.red[700]),
+          );
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final screens = [_buildHomeScreen(), _buildCategoriesScreen(), _buildProfileScreen()];
@@ -188,7 +274,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     );
   }
 
-  // BOTTOM NAVIGATION BAR: DILENGKAPI SAFEAREA ADAPTIF AGAR TIDAK NABRAK NAVIGASI BAWAAN HP
   Widget _buildBottomBar() {
     return Container(
       decoration: BoxDecoration(
@@ -546,10 +631,127 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         if (_selectedCategory == 'Game') _buildSpinGameCard()
         else if (_selectedCategory == 'Misi') _buildMissionsAndCheckin()
         else if (_selectedCategory == 'Voucher') ...[
-          const Text('Voucher Promo Aktif', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+          // BANNER UTAMA UNTUK MEMBUKA HALAMAN "VOUCHER SAYA" (VOUCHER YANG DIMILIKI USER)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: _cardDeco(bg: const Color(0xFFFFFBF2), border: const Color(0xFF7B1FA2), r: 16),
+            child: Row(
+              children: [
+                const Icon(Icons.confirmation_number_rounded, color: Color(0xFF7B1FA2), size: 30),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Voucher Milik Saya', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: JpColors.navy)),
+                      Text(
+                        ctrl.isGuest
+                            ? 'Login untuk melihat voucher diskon milikmu'
+                            : '${ctrl.myUserVouchers.where((v) => v.isAvailable).length} voucher tersedia • Siap digunakan',
+                        style: const TextStyle(fontSize: 11.5, color: JpColors.navyMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF7B1FA2)),
+                  onPressed: _openMyVouchersPage,
+                  child: const Text('Buka'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // KATALOG VOUCHER YANG DIJUAL DI STORE DENGAN MENUKARKAN MEMBER POINT
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Katalog Voucher Store (Tukar Poin)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+              if (!ctrl.isGuest)
+                Text('Poin: ${ctrl.currentUser?.points ?? 0}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: DashTheme.primary)),
+            ],
+          ),
           const SizedBox(height: 8),
-          if (ctrl.extraStoreDiscount > 0) Card(color: Colors.amber.withValues(alpha: 0.2), child: ListTile(leading: const Icon(Icons.local_offer, color: Colors.orange), title: Text('Hadiah Spin Aktif: -${ctrl.formatRupiah(ctrl.extraStoreDiscount)}'))),
-          ...ctrl.vouchers.where((v) => v.isActive && (_storeQuery.isEmpty || v.code.toLowerCase().contains(_storeQuery))).map((v) => Card(child: ListTile(leading: const Icon(Icons.confirmation_number, color: DashTheme.primary), title: Text(v.code, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Potongan ${ctrl.formatRupiah(v.discountAmount)} • Min. ${ctrl.formatRupiah(v.minSpend)}')))),
+
+          if (ctrl.extraStoreDiscount > 0)
+            Card(color: Colors.amber.withValues(alpha: 0.2), child: ListTile(leading: const Icon(Icons.local_offer, color: Colors.orange), title: Text('Hadiah Spin Aktif: -${ctrl.formatRupiah(ctrl.extraStoreDiscount)}'))),
+
+          ...ctrl.vouchers.where((v) => v.isActive && (_storeQuery.isEmpty || v.code.toLowerCase().contains(_storeQuery) || v.title.toLowerCase().contains(_storeQuery))).map((v) {
+            final ownedCount = ctrl.myUserVouchers.where((uv) => uv.voucherId == v.id).length;
+            final isMaxReached = v.maxPerUser > 0 && ownedCount >= v.maxPerUser;
+            final isOutOfStock = !v.hasQuota;
+            final canRedeem = !isMaxReached && !isOutOfStock;
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: _cardDeco(r: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
+                        child: const Icon(Icons.confirmation_number, color: DashTheme.primary, size: 24),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(v.displayTitle, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: JpColors.navy)),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Diskon ${ctrl.formatRupiah(v.discountAmount)} • Min. Belanja ${ctrl.formatRupiah(v.minSpend)}',
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: DashTheme.primary),
+                            ),
+                            Text(
+                              'Berlaku ${v.validDays} Hari • Untuk ${v.applicableTo}${v.quota >= 0 ? " • Kuota sisa ${v.quota - v.redeemedCount}" : ""}',
+                              style: const TextStyle(fontSize: 10.5, color: DashTheme.textMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.stars_rounded, color: JpColors.gold, size: 18),
+                          const SizedBox(width: 4),
+                          Text(
+                            v.pointCost > 0 ? '${v.pointCost} Poin' : 'Gratis',
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: JpColors.navy),
+                          ),
+                        ],
+                      ),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: canRedeem ? DashTheme.primary : Colors.grey,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        ),
+                        onPressed: canRedeem ? () => _confirmRedeemVoucher(v) : null,
+                        child: Text(
+                          isOutOfStock
+                              ? 'Habis'
+                              : (isMaxReached ? 'Sudah Ditukar' : (v.pointCost > 0 ? 'Tukar Poin' : 'Klaim')),
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
         ] else ...[
           Text('Katalog $_selectedCategory (${filteredProds.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
           const SizedBox(height: 8),
@@ -823,6 +1025,18 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       ),
       const SizedBox(height: 10),
+
+      // MENU VOUCHER SAYA DI PROFIL
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.confirmation_number_outlined, color: Color(0xFF7B1FA2)),
+          title: const Text('Voucher Saya (Milikmu)', style: TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text('${ctrl.myUserVouchers.where((v) => v.isAvailable).length} voucher tersedia • Siap digunakan'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _openMyVouchersPage,
+        ),
+      ),
+
       Card(child: ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Kalender bulanan, misi harian & permanen'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))))),
       Card(child: ListTile(leading: const Icon(Icons.location_on_outlined, color: Colors.redAccent), title: const Text('Lokasi Cabang & Rute Peta', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('OpenStreetMap, jarak GPS & petunjuk arah'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))))),
       Card(child: ListTile(leading: const Icon(Icons.support_agent, color: Colors.green), title: const Text('Bantuan & Aduan', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Hubungi Admin 2S Service via WhatsApp'), trailing: const Icon(Icons.chevron_right), onTap: _openHelpAndComplaintsWa)),
