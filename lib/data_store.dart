@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_config.dart';
 import 'loyalty_api_service.dart';
@@ -26,7 +27,7 @@ class AppDataController extends ChangeNotifier {
   bool isInitialized = false;
   int extraStoreDiscount = 0;
 
-  bool _googleReady = false, _seededProducts = false, _seededPromos = false, _seededBranches = false;
+  bool _googleReady = false, _seededProducts = false, _seededPromos = false, _seededBranches = false, _seededVouchers = false;
   String? pendingGoogleEmail, pendingGoogleName, pendingRegisterPhotoUrl, verifiedResetPhone, _sessionToken;
   DateTime? _serverUtcAtSync, _deviceUtcAtSync;
   String _sharedAppTodayKey = '';
@@ -34,13 +35,14 @@ class AppDataController extends ChangeNotifier {
   final Set<String> _completedLocalEventIds = {};
 
   StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub, _userDocSub, _checkInCfgSub;
-  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub, _withdrawSub;
+  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub, _withdrawSub, _myVouchersSub;
 
   List<PromoBannerItem> promos = [];
   List<BranchItem> branches = [];
   List<ServiceOrder> services = [];
   List<StoreProduct> products = [];
   List<VoucherItem> vouchers = [];
+  List<UserVoucher> myUserVouchers = [];
   List<StoreOrder> storeOrders = [];
   List<PointHistory> pointHistories = [];
   List<PointTransaction> pointTransactions = [];
@@ -175,7 +177,7 @@ class AppDataController extends ChangeNotifier {
   String get todayKey => currentWitaDateKey;
   String normalizePhone(String p) {
     var d = p.replaceAll(RegExp(r'\D'), '');
-    if (d.startsWith('0')) d = '62${d.substring(1)}';
+    if (d.startsWith('0')) d = '62' + d.substring(1);
     return d;
   }
 
@@ -627,10 +629,45 @@ class AppDataController extends ChangeNotifier {
     });
 
     _vouchSub?.cancel();
-    _vouchSub = _db.collection('vouchers').snapshots().listen((snap) {
+    _vouchSub = _db.collection('vouchers').snapshots().listen((snap) async {
+      if (snap.docs.isEmpty && !_seededVouchers) {
+        _seededVouchers = true;
+        final batch = _db.batch();
+        batch.set(_db.collection('vouchers').doc(), {
+          'code': 'DISKON20K', 'title': 'Voucher Belanja Store Rp 20.000',
+          'description': 'Potongan langsung Rp 20.000 untuk pembelian aksesoris di Store.',
+          'terms': 'Berlaku 30 hari sejak penukaran. Min. belanja Rp 60.000.',
+          'applicableTo': 'Store', 'discountAmount': 20000, 'minSpend': 60000,
+          'pointCost': 200, 'validDays': 30, 'maxPerUser': 2, 'quota': 100, 'redeemedCount': 0, 'isActive': true,
+        });
+        batch.set(_db.collection('vouchers').doc(), {
+          'code': 'SERVIS25K', 'title': 'Potongan Jasa Servis Rp 25.000',
+          'description': 'Potongan biaya jasa perbaikan HP atau komputer di seluruh cabang 2S.',
+          'terms': 'Tunjukkan voucher ke kasir saat konfirmasi nota. Min. transaksi Rp 80.000.',
+          'applicableTo': 'Servis', 'discountAmount': 25000, 'minSpend': 80000,
+          'pointCost': 250, 'validDays': 45, 'maxPerUser': 1, 'quota': 50, 'redeemedCount': 0, 'isActive': true,
+        });
+        await batch.commit();
+        return;
+      }
       vouchers = snap.docs.map((doc) {
         final d = doc.data();
-        return VoucherItem(id: doc.id, code: (d['code'] ?? '').toString().toUpperCase(), discountAmount: (d['discountAmount'] ?? 0) as int, minSpend: (d['minSpend'] ?? 0) as int, isActive: d['isActive'] ?? true);
+        return VoucherItem(
+          id: doc.id,
+          code: (d['code'] ?? '').toString().toUpperCase(),
+          title: (d['title'] ?? '').toString(),
+          description: (d['description'] ?? '').toString(),
+          terms: (d['terms'] ?? '').toString(),
+          applicableTo: (d['applicableTo'] ?? 'Semua').toString(),
+          discountAmount: ((d['discountAmount'] ?? 0) as num).toInt(),
+          minSpend: ((d['minSpend'] ?? 0) as num).toInt(),
+          pointCost: ((d['pointCost'] ?? 0) as num).toInt(),
+          validDays: ((d['validDays'] ?? 30) as num).toInt(),
+          maxPerUser: ((d['maxPerUser'] ?? 1) as num).toInt(),
+          quota: ((d['quota'] ?? -1) as num).toInt(),
+          redeemedCount: ((d['redeemedCount'] ?? 0) as num).toInt(),
+          isActive: d['isActive'] ?? true,
+        );
       }).toList();
       notifyListeners();
     });
@@ -1038,6 +1075,85 @@ class AppDataController extends ChangeNotifier {
       _hasVerifiedReferralFriend = snap.docs.any((d) => d.id != phone);
       notifyListeners();
     });
+
+    _myVouchersSub?.cancel();
+    _myVouchersSub = _db.collection('users').doc(phone).collection('myVouchers').orderBy('redeemedAt', descending: true).snapshots().listen((snap) {
+      myUserVouchers = snap.docs.map((doc) {
+        final d = doc.data();
+        return UserVoucher(
+          id: (d['id'] ?? doc.id).toString(),
+          voucherId: (d['voucherId'] ?? '').toString(),
+          code: (d['code'] ?? '').toString(),
+          title: (d['title'] ?? 'Voucher Diskon').toString(),
+          description: (d['description'] ?? '').toString(),
+          terms: (d['terms'] ?? '').toString(),
+          applicableTo: (d['applicableTo'] ?? 'Semua').toString(),
+          discountAmount: ((d['discountAmount'] ?? 0) as num).toInt(),
+          minSpend: ((d['minSpend'] ?? 0) as num).toInt(),
+          pointsSpent: ((d['pointsSpent'] ?? 0) as num).toInt(),
+          status: (d['status'] ?? 'available').toString(),
+          usedRef: (d['usedRef'] ?? '').toString(),
+          redeemedAt: (d['redeemedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+          expiresAt: (d['expiresAt'] as Timestamp?)?.toDate() ?? DateTime.now().add(const Duration(days: 30)),
+          usedAt: (d['usedAt'] as Timestamp?)?.toDate(),
+        );
+      }).toList();
+      notifyListeners();
+    });
+  }
+
+  // TUKAR POIN KE VOUCHER DI STORE
+  Future<String?> redeemStoreVoucher(VoucherItem v) async {
+    if (currentUser == null) return 'Silakan login terlebih dahulu.';
+    final fbToken = await _tryFbToken();
+    final uri = Uri.parse('${AppConfig.backendBaseUrl}/api/vouchers');
+    try {
+      final resp = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          if (_sessionToken != null) 'Authorization': 'Bearer $_sessionToken',
+        },
+        body: jsonEncode({
+          'action': 'redeem_store_voucher',
+          'voucherId': v.id,
+          if (fbToken != null) 'firebaseIdToken': fbToken,
+        }),
+      ).timeout(const Duration(seconds: 15));
+      final res = jsonDecode(resp.body);
+      if (res['ok'] == true) return null;
+      return res['error']?.toString() ?? 'Gagal menukarkan voucher.';
+    } catch (e) {
+      return 'Gagal terhubung ke server: $e';
+    }
+  }
+
+  // PAKAI VOUCHER MILIK MEMBER
+  Future<String?> useUserVoucher(UserVoucher uv, {String usedRef = '', String targetType = ''}) async {
+    if (currentUser == null) return 'Silakan login terlebih dahulu.';
+    final fbToken = await _tryFbToken();
+    final uri = Uri.parse('${AppConfig.backendBaseUrl}/api/vouchers');
+    try {
+      final resp = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          if (_sessionToken != null) 'Authorization': 'Bearer $_sessionToken',
+        },
+        body: jsonEncode({
+          'action': 'use_user_voucher',
+          'userVoucherId': uv.id,
+          'usedRef': usedRef,
+          'targetType': targetType,
+          if (fbToken != null) 'firebaseIdToken': fbToken,
+        }),
+      ).timeout(const Duration(seconds: 15));
+      final res = jsonDecode(resp.body);
+      if (res['ok'] == true) return null;
+      return res['error']?.toString() ?? 'Gagal menggunakan voucher.';
+    } catch (e) {
+      return 'Gagal terhubung ke server: $e';
+    }
   }
 
   Future<void> updateProfilePhoto(String url) async {
@@ -1077,11 +1193,11 @@ class AppDataController extends ChangeNotifier {
     await prefs.remove('2s_logged_phone');
     await _saveSessionToken(null);
     try { await FirebaseAuth.instance.signOut(); if (_googleReady) await GoogleSignIn.instance.signOut(); } catch (_) {}
-    for (final sub in [_srvSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub]) {
+    for (final sub in [_srvSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub]) {
       await sub?.cancel();
     }
     currentUser = null; services = []; storeOrders = []; pointHistories = []; pointTransactions = [];
-    allCustomers = []; cashLedgers = []; allAffiliateWithdrawals = []; checkInRecords = {}; missionClaims = {}; _hasVerifiedReferralFriend = false;
+    allCustomers = []; cashLedgers = []; allAffiliateWithdrawals = []; myUserVouchers = []; checkInRecords = {}; missionClaims = {}; _hasVerifiedReferralFriend = false;
     notifyListeners();
   }
 
@@ -1373,7 +1489,37 @@ class AppDataController extends ChangeNotifier {
   Future<void> claimWarranty(ServiceOrder s) async => await _db.collection('services').doc(s.id).update({'warrantyClaimed': true});
   Future<void> addProduct({required String name, required String category, required int price, required int discountPercent, required int stock, String photoUrl = ''}) async => await _db.collection('products').add({'name': name.trim(), 'category': category.trim().isEmpty ? 'Aksesoris' : category.trim(), 'price': price, 'discountPercent': discountPercent.clamp(0, 90), 'stock': stock, 'photoUrl': photoUrl});
   Future<void> deleteProduct(String productId) async => await _db.collection('products').doc(productId).delete();
-  Future<void> addVoucher({required String code, required int discountAmount, required int minSpend}) async => await _db.collection('vouchers').add({'code': code.trim().toUpperCase(), 'discountAmount': discountAmount, 'minSpend': minSpend, 'isActive': true});
+
+  Future<void> addVoucher({
+    required String code,
+    required int discountAmount,
+    required int minSpend,
+    String title = '',
+    String description = '',
+    String terms = '',
+    String applicableTo = 'Semua',
+    int pointCost = 0,
+    int validDays = 30,
+    int maxPerUser = 1,
+    int quota = -1,
+  }) async {
+    await _db.collection('vouchers').add({
+      'code': code.trim().toUpperCase(),
+      'title': title.trim().isEmpty ? 'Voucher Diskon ${code.trim().toUpperCase()}' : title.trim(),
+      'description': description.trim(),
+      'terms': terms.trim(),
+      'applicableTo': applicableTo,
+      'discountAmount': discountAmount,
+      'minSpend': minSpend,
+      'pointCost': pointCost,
+      'validDays': validDays,
+      'maxPerUser': maxPerUser,
+      'quota': quota,
+      'redeemedCount': 0,
+      'isActive': true,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
 
   VoucherItem? findValidVoucher(String rawCode, int subtotal) {
     final c = rawCode.trim().toUpperCase();
@@ -1435,7 +1581,7 @@ class AppDataController extends ChangeNotifier {
 
   @override
   void dispose() {
-    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub]) {
+    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub]) {
       sub?.cancel();
     }
     super.dispose();
