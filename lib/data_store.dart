@@ -34,7 +34,7 @@ class AppDataController extends ChangeNotifier {
   final Set<String> _completedLocalEventIds = {};
 
   StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub, _userDocSub, _checkInCfgSub;
-  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub;
+  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub, _withdrawSub;
 
   List<PromoBannerItem> promos = [];
   List<BranchItem> branches = [];
@@ -47,6 +47,7 @@ class AppDataController extends ChangeNotifier {
   List<Map<String, dynamic>> leaderboard = [];
   List<MemberUser> allCustomers = [];
   List<CashLedgerItem> cashLedgers = [];
+  List<AffiliateWithdrawal> allAffiliateWithdrawals = [];
   Map<String, CheckInRecord> checkInRecords = {};
   List<MissionConfig> missionConfigs = [];
   Map<String, DateTime> missionClaims = {};
@@ -55,6 +56,27 @@ class AppDataController extends ChangeNotifier {
   bool get canUseAdmin => !isGuest && AppConfig.adminWaNumbers.contains(currentUser!.phone);
   bool get isAdminMode => canUseAdmin;
   bool get hasTrustedSession => _sessionToken != null && _sessionToken!.isNotEmpty;
+
+  // PENARIKAN KOMISI AFILIASI
+  List<AffiliateWithdrawal> get myAffiliateWithdrawals => allAffiliateWithdrawals.where((w) => w.userId == currentUser?.phone).toList();
+  int get pendingWithdrawalsCount => allAffiliateWithdrawals.where((w) => w.isPending).length;
+  List<PointTransaction> get myAffiliateCommissionTransactions => pointTransactions.where((t) => t.source == 'referral' || t.description.startsWith('Komisi Affiliate') || t.referenceId.startsWith('perm_first_referral')).toList();
+
+  int get effectiveAffiliateBalance {
+    if (currentUser == null) return 0;
+    int totalEarned = currentUser!.affiliateBalance;
+    for (final t in myAffiliateCommissionTransactions) {
+      totalEarned += (t.points * 100);
+    }
+    int usedOrPending = 0;
+    for (final w in myAffiliateWithdrawals) {
+      if (w.status != 'Ditolak') {
+        usedOrPending += w.amount;
+      }
+    }
+    final bal = totalEarned - usedOrPending;
+    return bal < 0 ? 0 : bal;
+  }
 
   DateTime get currentServerUtc {
     if (_serverUtcAtSync != null && _deviceUtcAtSync != null) {
@@ -209,12 +231,10 @@ class AppDataController extends ChangeNotifier {
       final success = refSnap.docs.where((d) => (d.data()['isWaVerified'] ?? false) == true).length;
       _hasVerifiedReferralFriend = success > 0;
       int commissionPts = 0;
-      for (final t in pointTransactions) {
-        if (t.source == 'referral' || t.description.startsWith('Komisi Affiliate') || t.referenceId.startsWith('perm_first_referral')) {
-          commissionPts += t.points;
-        }
+      for (final t in myAffiliateCommissionTransactions) {
+        commissionPts += t.points;
       }
-      return {'total': total, 'success': success, 'commission': commissionPts * 100};
+      return {'total': total, 'success': success, 'commission': (commissionPts * 100) + currentUser!.affiliateBalance};
     } catch (_) {
       return {'total': 0, 'success': 0, 'commission': 0};
     }
@@ -235,6 +255,7 @@ class AppDataController extends ChangeNotifier {
       _listenCheckInConfig();
       _listenMissionConfigs();
       _listenBranches();
+      _listenAffiliateWithdrawals();
       _listenPromos();
       _listenStoreCatalog();
       await _loadLeaderboard();
@@ -246,6 +267,93 @@ class AppDataController extends ChangeNotifier {
     } catch (_) {}
     isInitialized = true;
     notifyListeners();
+  }
+
+  void _listenAffiliateWithdrawals() {
+    _withdrawSub?.cancel();
+    _withdrawSub = _db.collection('affiliate_withdrawals').orderBy('createdAt', descending: true).snapshots().listen((snap) {
+      allAffiliateWithdrawals = snap.docs.map((doc) {
+        final d = doc.data();
+        return AffiliateWithdrawal(
+          id: doc.id,
+          withdrawalNo: (d['withdrawalNo'] ?? doc.id).toString(),
+          userId: (d['userId'] ?? '').toString(),
+          userName: (d['userName'] ?? '').toString(),
+          userPhone: (d['userPhone'] ?? '').toString(),
+          amount: ((d['amount'] ?? 0) as num).toInt(),
+          paymentMethod: (d['paymentMethod'] ?? 'DANA').toString(),
+          accountNumber: (d['accountNumber'] ?? '').toString(),
+          accountHolderName: (d['accountHolderName'] ?? '').toString(),
+          status: (d['status'] ?? 'Menunggu').toString(),
+          adminNote: (d['adminNote'] ?? '').toString(),
+          proofPhotoUrl: (d['proofPhotoUrl'] ?? '').toString(),
+          createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+          processedAt: (d['processedAt'] as Timestamp?)?.toDate(),
+        );
+      }).toList();
+      notifyListeners();
+    });
+  }
+
+  Future<String?> requestAffiliateWithdrawal({
+    required int amount,
+    required String paymentMethod,
+    required String accountNumber,
+    required String accountHolderName,
+  }) async {
+    if (currentUser == null) return 'Silakan login terlebih dahulu.';
+    if (amount < 20000) return 'Minimal penarikan adalah Rp 20.000.';
+    if (amount > effectiveAffiliateBalance) return 'Saldo komisi Anda tidak mencukupi.';
+
+    final now = DateTime.now();
+    final yymmdd = '${(now.year % 100).toString().padLeft(2, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final seq = allAffiliateWithdrawals.where((w) => w.withdrawalNo.contains(yymmdd)).length + 1;
+    final withdrawalNo = 'WD$yymmdd${seq.toString().padLeft(3, '0')}';
+
+    final docRef = _db.collection('affiliate_withdrawals').doc();
+    await docRef.set({
+      'id': docRef.id,
+      'withdrawalNo': withdrawalNo,
+      'userId': currentUser!.phone,
+      'userName': currentUser!.name,
+      'userPhone': currentUser!.phone,
+      'amount': amount,
+      'paymentMethod': paymentMethod,
+      'accountNumber': accountNumber,
+      'accountHolderName': accountHolderName,
+      'status': 'Menunggu',
+      'adminNote': '',
+      'proofPhotoUrl': '',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> adminProcessWithdrawal(
+    AffiliateWithdrawal w, {
+    required String newStatus,
+    String adminNote = '',
+    String proofPhotoUrl = '',
+  }) async {
+    if (!canUseAdmin) return 'Akses ditolak: Hanya admin yang dapat memproses penarikan.';
+
+    await _db.collection('affiliate_withdrawals').doc(w.id).update({
+      'status': newStatus,
+      'adminNote': adminNote.trim(),
+      if (proofPhotoUrl.isNotEmpty) 'proofPhotoUrl': proofPhotoUrl,
+      'processedAt': FieldValue.serverTimestamp(),
+    });
+
+    if (newStatus == 'Selesai') {
+      await _db.collection('users').doc(w.userId).update({
+        'totalAffiliateWithdrawn': FieldValue.increment(w.amount),
+      }).catchError((_) {});
+    }
+
+    notifyListeners();
+    return null;
   }
 
   void _listenBranches() {
@@ -537,7 +645,10 @@ class AppDataController extends ChangeNotifier {
           id: doc.id, name: d['name'] ?? 'Member 2S', phone: (d['phone'] ?? doc.id).toString(),
           email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false,
           isWaVerified: d['isWaVerified'] ?? false, points: (d['points'] ?? 0) as int,
-          gameCoins: (d['gameCoins'] ?? 100) as int, referralCode: d['referralCode'] ?? '2S-${doc.id}',
+          gameCoins: (d['gameCoins'] ?? 100) as int,
+          affiliateBalance: ((d['affiliateBalance'] ?? 0) as num).toInt(),
+          totalAffiliateWithdrawn: ((d['totalAffiliateWithdrawn'] ?? 0) as num).toInt(),
+          referralCode: d['referralCode'] ?? '2S-${doc.id}',
         );
       }).toList();
       notifyListeners();
@@ -778,7 +889,7 @@ class AppDataController extends ChangeNotifier {
       }
       final suffix = phone.length >= 4 ? phone.substring(phone.length - 4) : phone;
       if (!doc.exists) {
-        await userRef.set({'name': finalName, 'phone': phone, 'photoUrl': '', 'passwordHash': passHash, 'isWaVerified': true, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': bonusTransferPts, 'gameCoins': 100, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdAt': FieldValue.serverTimestamp()});
+        await userRef.set({'name': finalName, 'phone': phone, 'photoUrl': '', 'passwordHash': passHash, 'isWaVerified': true, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': bonusTransferPts, 'gameCoins': 100, 'affiliateBalance': 0, 'totalAffiliateWithdrawn': 0, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdAt': FieldValue.serverTimestamp()});
         await userRef.collection('pointTransactions').doc('claim_nota_$phone').set({'transactionId': 'claim_nota_$phone', 'userId': phone, 'type': 'credit', 'source': 'admin_adjustment', 'referenceId': claimServiceDocId ?? phone, 'description': 'Klaim Nota & Aktivasi Akun 2S', 'points': bonusTransferPts, 'balanceAfter': bonusTransferPts, 'status': 'completed', 'idempotencyKey': 'claim_nota_$phone', 'createdAt': FieldValue.serverTimestamp()});
       } else { await userRef.update({'passwordHash': passHash, 'isWaVerified': true}); }
       final sessRes = await LoyaltyApiService.postAction('issue_session_password', body: {'phone': phone, 'password': password});
@@ -808,6 +919,7 @@ class AppDataController extends ChangeNotifier {
         'name': name, 'phone': phone, 'photoUrl': pendingRegisterPhotoUrl ?? (doc.data()?['photoUrl'] ?? ''), 'passwordHash': passHash, 'isWaVerified': true,
         'email': hasGoogle ? pendingGoogleEmail : (doc.data()?['email'] ?? ''), 'isEmailVerified': hasGoogle ? true : (doc.data()?['isEmailVerified'] ?? false),
         'emailMissionClaimed': hasGoogle, 'points': doc.exists ? (doc.data()?['points'] ?? startPts) : startPts, 'gameCoins': doc.data()?['gameCoins'] ?? 100,
+        'affiliateBalance': doc.data()?['affiliateBalance'] ?? 0, 'totalAffiliateWithdrawn': doc.data()?['totalAffiliateWithdrawn'] ?? 0,
         'referralCode': doc.data()?['referralCode'] ?? '2S-$suffix', 'referredBy': validReferrerCode, 'checkInStreak': doc.data()?['checkInStreak'] ?? 0,
         'createdAt': doc.data()?['createdAt'] ?? FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -844,6 +956,8 @@ class AppDataController extends ChangeNotifier {
         id: phone, name: d['name'] ?? 'Member 2S', phone: phone, email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '',
         isEmailVerified: d['isEmailVerified'] ?? false, isWaVerified: d['isWaVerified'] ?? true, emailMissionClaimed: d['emailMissionClaimed'] ?? false,
         points: ((d['points'] ?? 150) as num).toInt(), gameCoins: ((d['gameCoins'] ?? 100) as num).toInt(),
+        affiliateBalance: ((d['affiliateBalance'] ?? 0) as num).toInt(),
+        totalAffiliateWithdrawn: ((d['totalAffiliateWithdrawn'] ?? 0) as num).toInt(),
         referralCode: d['referralCode'] ?? '2S-$phone', checkInStreak: ((d['checkInStreak'] ?? 0) as num).toInt(),
         totalCheckIns: ((d['totalCheckIns'] ?? 0) as num).toInt(), birthDate: (d['birthDate'] ?? '').toString(),
         city: (d['city'] ?? d['address'] ?? '').toString(), gender: (d['gender'] ?? '').toString(),
@@ -963,11 +1077,11 @@ class AppDataController extends ChangeNotifier {
     await prefs.remove('2s_logged_phone');
     await _saveSessionToken(null);
     try { await FirebaseAuth.instance.signOut(); if (_googleReady) await GoogleSignIn.instance.signOut(); } catch (_) {}
-    for (final sub in [_srvSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub]) {
+    for (final sub in [_srvSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub]) {
       await sub?.cancel();
     }
     currentUser = null; services = []; storeOrders = []; pointHistories = []; pointTransactions = [];
-    allCustomers = []; cashLedgers = []; checkInRecords = {}; missionClaims = {}; _hasVerifiedReferralFriend = false;
+    allCustomers = []; cashLedgers = []; allAffiliateWithdrawals = []; checkInRecords = {}; missionClaims = {}; _hasVerifiedReferralFriend = false;
     notifyListeners();
   }
 
@@ -1043,7 +1157,6 @@ class AppDataController extends ChangeNotifier {
     leaderboard = filtered;
   }
 
-  // CHECK-IN, MISI, & GAME POINT (TERPISAH)
   CheckInDayEvaluation getCurrentWeekEvaluation() => LoyaltyEngine.evaluateCheckIn(serverTimeUtc: currentServerUtc, recordsByDateKey: checkInRecords, config: checkInConfig);
 
   bool canCheckInToday() => currentUser != null && getCurrentWeekEvaluation().canCheckInToday;
@@ -1170,7 +1283,7 @@ class AppDataController extends ChangeNotifier {
       final userRef = _db.collection('users').doc(phone);
       if (!(await userRef.get()).exists) {
         final suffix = phone.length >= 4 ? phone.substring(phone.length - 4) : phone;
-        await userRef.set({'name': finalName, 'phone': phone, 'photoUrl': '', 'passwordHash': '', 'isTempAccount': isTemp, 'isWaVerified': false, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': 150, 'gameCoins': 100, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdByCashier': true, 'createdAt': FieldValue.serverTimestamp()});
+        await userRef.set({'name': finalName, 'phone': phone, 'photoUrl': '', 'passwordHash': '', 'isTempAccount': isTemp, 'isWaVerified': false, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': 150, 'gameCoins': 100, 'affiliateBalance': 0, 'totalAffiliateWithdrawn': 0, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdByCashier': true, 'createdAt': FieldValue.serverTimestamp()});
       }
     }
 
@@ -1251,7 +1364,7 @@ class AppDataController extends ChangeNotifier {
     final userRef = _db.collection('users').doc(newPhone);
     if (!(await userRef.get()).exists) {
       final suffix = newPhone.length >= 4 ? newPhone.substring(newPhone.length - 4) : newPhone;
-      await userRef.set({'name': s.customerName.isEmpty ? 'Member 2S' : s.customerName, 'phone': newPhone, 'photoUrl': '', 'passwordHash': '', 'isWaVerified': false, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': 150, 'gameCoins': 100, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdByCashier': true, 'createdAt': FieldValue.serverTimestamp()});
+      await userRef.set({'name': s.customerName.isEmpty ? 'Member 2S' : s.customerName, 'phone': newPhone, 'photoUrl': '', 'passwordHash': '', 'isWaVerified': false, 'email': '', 'isEmailVerified': false, 'emailMissionClaimed': false, 'points': 150, 'gameCoins': 100, 'affiliateBalance': 0, 'totalAffiliateWithdrawn': 0, 'referralCode': '2S-$suffix', 'checkInStreak': 0, 'createdByCashier': true, 'createdAt': FieldValue.serverTimestamp()});
     }
     await _db.collection('services').doc(s.id).update({'customerPhone': newPhone});
     return null;
@@ -1300,7 +1413,6 @@ class AppDataController extends ChangeNotifier {
 
   Future<void> updateStoreOrderStatus(StoreOrder o, String newStatus) async => await _db.collection('store_orders').doc(o.id).update({'status': newStatus});
 
-  // ADMIN LOYALTY METHODS
   Future<String?> seedDefaultLoyaltyConfigs() async {
     final res = await LoyaltyApiService.postAction('seed_default_configs', sessionToken: _sessionToken, body: {'firebaseIdToken': await _tryFbToken()});
     return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal inisialisasi config.');
@@ -1323,7 +1435,7 @@ class AppDataController extends ChangeNotifier {
 
   @override
   void dispose() {
-    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub]) {
+    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub]) {
       sub?.cancel();
     }
     super.dispose();
