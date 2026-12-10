@@ -136,7 +136,7 @@ class _AdminAffiliatePageState extends State<AdminAffiliatePage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Saldo ${widget.ctrl.formatRupiah(w.amount)} akan otomatis dikembalikan ke akun member.', style: TextStyle(fontSize: 12, color: JpColors.navyMuted)),
+              Text('Saldo ${widget.ctrl.formatRupiah(w.amount)} akan otomatis dikembalikan ke akun member.', style: const TextStyle(fontSize: 12, color: JpColors.navyMuted)),
               const SizedBox(height: 10),
               TextField(
                 controller: reasonC,
@@ -196,7 +196,6 @@ class _AdminAffiliatePageState extends State<AdminAffiliatePage> {
           ),
           body: Column(
             children: [
-              // FILTER TABS
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
@@ -217,7 +216,6 @@ class _AdminAffiliatePageState extends State<AdminAffiliatePage> {
                   }).toList(),
                 ),
               ),
-
               if (pendingCount > 0)
                 Container(
                   margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -233,7 +231,6 @@ class _AdminAffiliatePageState extends State<AdminAffiliatePage> {
                     ],
                   ),
                 ),
-
               Expanded(
                 child: filtered.isEmpty
                     ? Center(child: Text('Tidak ada pengajuan pada filter "$_filter".', style: const TextStyle(color: JpColors.navyMuted)))
@@ -286,8 +283,6 @@ class _AdminAffiliatePageState extends State<AdminAffiliatePage> {
             const SizedBox(height: 4),
             Text('Pemohon: ${w.userName} (${w.userPhone})', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF1E56A0))),
             const Divider(height: 16),
-
-            // KOTAK DATA REKENING / E-WALLET DENGAN TOMBOL SALIN
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
@@ -319,8 +314,6 @@ class _AdminAffiliatePageState extends State<AdminAffiliatePage> {
               Text('Catatan Admin: ${w.adminNote}', style: const TextStyle(fontSize: 11.5, color: Colors.black87, fontWeight: FontWeight.w600)),
             ],
             const SizedBox(height: 12),
-
-            // TOMBOL AKSI ADMIN
             Row(
               children: [
                 Expanded(
