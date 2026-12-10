@@ -981,6 +981,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
       children: [
         const Text('Pengaturan & Pemasaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 14),
+
+        // 1. MENU VALIDASI PENARIKAN KOMISI AFILIASI (DENGAN BADGE NOTIFIKASI)
         Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
@@ -997,6 +999,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminAffiliatePage(ctrl: ctrl))),
           ),
         ),
+
+        // 2. KELOLA LOKASI CABANG
         Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
@@ -1007,6 +1011,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminBranchesPage(ctrl: ctrl))),
           ),
         ),
+
+        // 3. KELOLA MISI & CHECK-IN
         Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
@@ -1017,6 +1023,8 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminLoyaltyPage(ctrl: ctrl))),
           ),
         ),
+
+        // 4. KELOLA BANNER PROMO
         Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
@@ -1027,16 +1035,20 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PromoListPage(ctrl: ctrl, primaryColor: DashTheme.primary, onNavigateInternal: (_) {}))),
           ),
         ),
+
+        // 5. BUAT VOUCHER DISKON / PENUKARAN STORE
         Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
             leading: const Icon(Icons.confirmation_number, color: Colors.purple),
-            title: const Text('Buat Voucher Diskon Baru', style: TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('${ctrl.vouchers.length} voucher aktif'),
+            title: const Text('Buat Voucher Diskon / Tukar Poin Baru', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.vouchers.length} voucher aktif di katalog Store'),
             trailing: const Icon(Icons.chevron_right),
             onTap: _showAddVoucherDialog,
           ),
         ),
+
+        // 6. KELOLA SPLASH SCREEN
         Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
@@ -1101,31 +1113,95 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
     );
   }
 
+  // DIALOG LENGKAP BUAT VOUCHER STORE (BISA DITUKAR POINT / BERKUOTA)
   void _showAddVoucherDialog() {
-    final codeC = TextEditingController(), discC = TextEditingController(text: '15000'), minC = TextEditingController(text: '50000');
+    final titleC = TextEditingController(text: 'Voucher Diskon Rp 20.000');
+    final codeC = TextEditingController(text: 'DISKON20K');
+    final discC = TextEditingController(text: '20000');
+    final minC = TextEditingController(text: '60000');
+    final pointCostC = TextEditingController(text: '200');
+    final validDaysC = TextEditingController(text: '30');
+    final quotaC = TextEditingController(text: '100');
+    final maxUserC = TextEditingController(text: '2');
+    final termsC = TextEditingController(text: 'Berlaku 30 hari sejak penukaran.');
+    String applicableTo = 'Semua';
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Buat Voucher Diskon'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher')),
-            TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)')),
-            TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min. Belanja (Rp)')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Buat Voucher Diskon Baru'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: titleC, decoration: const InputDecoration(labelText: 'Nama / Judul Voucher', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(controller: codeC, decoration: const InputDecoration(labelText: 'Kode Voucher (misal: DISKON20K)', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)', border: OutlineInputBorder()))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min. Belanja (Rp)', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: pointCostC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Biaya Poin (Tukar)', border: OutlineInputBorder(), helperText: '0 = Gratis/Klaim'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: validDaysC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Masa Berlaku (Hari)', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: quotaC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total Kuota Voucher', border: OutlineInputBorder(), helperText: '-1 = Tanpa Batas'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: maxUserC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Maks Tukar / User', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: applicableTo,
+                  decoration: const InputDecoration(labelText: 'Berlaku Khusus Transaksi', border: OutlineInputBorder()),
+                  items: ['Semua', 'Store', 'Servis'].map((a) => DropdownMenuItem(value: a, child: Text(a))).toList(),
+                  onChanged: (v) => setDlg(() => applicableTo = v ?? 'Semua'),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: termsC, maxLines: 2, decoration: const InputDecoration(labelText: 'Ketentuan Voucher', border: OutlineInputBorder())),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              onPressed: () async {
+                if (codeC.text.trim().isEmpty) return;
+                await widget.ctrl.addVoucher(
+                  title: titleC.text.trim(),
+                  code: codeC.text.trim().toUpperCase(),
+                  discountAmount: int.tryParse(discC.text) ?? 20000,
+                  minSpend: int.tryParse(minC.text) ?? 0,
+                  pointCost: int.tryParse(pointCostC.text) ?? 0,
+                  validDays: int.tryParse(validDaysC.text) ?? 30,
+                  quota: int.tryParse(quotaC.text) ?? -1,
+                  maxPerUser: int.tryParse(maxUserC.text) ?? 1,
+                  applicableTo: applicableTo,
+                  terms: termsC.text.trim(),
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Voucher baru berhasil ditambahkan ke katalog Store!')),
+                  );
+                }
+              },
+              child: const Text('Simpan Voucher'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(
-            onPressed: () async {
-              if (codeC.text.trim().isEmpty) return;
-              await widget.ctrl.addVoucher(code: codeC.text, discountAmount: int.tryParse(discC.text) ?? 10000, minSpend: int.tryParse(minC.text) ?? 0);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
       ),
     );
   }
