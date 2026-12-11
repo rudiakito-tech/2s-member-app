@@ -177,7 +177,7 @@ class AppDataController extends ChangeNotifier {
   String get todayKey => currentWitaDateKey;
   String normalizePhone(String p) {
     var d = p.replaceAll(RegExp(r'\D'), '');
-    if (d.startsWith('0')) d = '62' + d.substring(1);
+    if (d.startsWith('0')) d = '62${d.substring(1)}';
     return d;
   }
 
@@ -365,55 +365,25 @@ class AppDataController extends ChangeNotifier {
         _seededBranches = true;
         final batch = _db.batch();
         batch.set(_db.collection('branches').doc(), {
-          'name': 'Saka Permai',
-          'address': 'Jl. Saka Permai, Seberang Gg. Rindu No.10, Banjarmasin Selatan',
-          'phone': AppConfig.businessWaNumber,
-          'hours': '08.00 - 22.00 WITA',
-          'latitude': -3.324200,
-          'longitude': 114.588900,
-          'city': 'Banjarmasin',
-          'isMainBranch': true,
-          'storeArea': '50 m²',
-          'mapsUrl': '',
+          'name': 'Saka Permai', 'address': 'Jl. Saka Permai, Seberang Gg. Rindu No.10, Banjarmasin Selatan',
+          'phone': AppConfig.businessWaNumber, 'hours': '08.00 - 22.00 WITA', 'latitude': -3.324200, 'longitude': 114.588900,
+          'city': 'Banjarmasin', 'isMainBranch': true, 'storeArea': '50 m²', 'mapsUrl': '',
           'description': '2S Member Service Saka Permai hadir untuk memberikan layanan service handphone dan komputer dengan cepat, profesional dan bergaransi.',
-          'isActive': true,
-          'sortOrder': 1,
-          'photoUrl': '',
-          'createdAt': FieldValue.serverTimestamp(),
+          'isActive': true, 'sortOrder': 1, 'photoUrl': '', 'createdAt': FieldValue.serverTimestamp(),
         });
         batch.set(_db.collection('branches').doc(), {
-          'name': 'HKSN',
-          'address': 'Jl. HKSN No.43 RT.17/RW.12 Bangunan, Banjarmasin Utara',
-          'phone': AppConfig.businessWaNumber,
-          'hours': '08.00 - 22.00 WITA',
-          'latitude': -3.298500,
-          'longitude': 114.591200,
-          'city': 'Banjarmasin',
-          'isMainBranch': false,
-          'storeArea': '45 m²',
-          'mapsUrl': '',
+          'name': 'HKSN', 'address': 'Jl. HKSN No.43 RT.17/RW.12 Bangunan, Banjarmasin Utara',
+          'phone': AppConfig.businessWaNumber, 'hours': '08.00 - 22.00 WITA', 'latitude': -3.298500, 'longitude': 114.591200,
+          'city': 'Banjarmasin', 'isMainBranch': false, 'storeArea': '45 m²', 'mapsUrl': '',
           'description': '2S Member Cabang HKSN melayani pergantian LCD, baterai, software, dan perbaikan mesin bergaransi.',
-          'isActive': true,
-          'sortOrder': 2,
-          'photoUrl': '',
-          'createdAt': FieldValue.serverTimestamp(),
+          'isActive': true, 'sortOrder': 2, 'photoUrl': '', 'createdAt': FieldValue.serverTimestamp(),
         });
         batch.set(_db.collection('branches').doc(), {
-          'name': 'Berangas Barat',
-          'address': 'Jl. Berangas Barat, Alalak, Barito Kuala',
-          'phone': AppConfig.businessWaNumber,
-          'hours': '08.30 - 21.30 WITA',
-          'latitude': -3.279800,
-          'longitude': 114.575600,
-          'city': 'Barito Kuala',
-          'isMainBranch': false,
-          'storeArea': '40 m²',
-          'mapsUrl': '',
+          'name': 'Berangas Barat', 'address': 'Jl. Berangas Barat, Alalak, Barito Kuala',
+          'phone': AppConfig.businessWaNumber, 'hours': '08.30 - 21.30 WITA', 'latitude': -3.279800, 'longitude': 114.575600,
+          'city': 'Barito Kuala', 'isMainBranch': false, 'storeArea': '40 m²', 'mapsUrl': '',
           'description': '2S Member Berangas Barat siap melayani konsultasi kerusakan dan service cepat untuk seluruh warga Alalak dan sekitarnya.',
-          'isActive': true,
-          'sortOrder': 3,
-          'photoUrl': '',
-          'createdAt': FieldValue.serverTimestamp(),
+          'isActive': true, 'sortOrder': 3, 'photoUrl': '', 'createdAt': FieldValue.serverTimestamp(),
         });
         await batch.commit();
         return;
@@ -421,21 +391,13 @@ class AppDataController extends ChangeNotifier {
       branches = snap.docs.map((doc) {
         final d = doc.data();
         return BranchItem(
-          id: doc.id,
-          name: (d['name'] ?? 'Cabang 2S').toString(),
-          address: (d['address'] ?? '-').toString(),
-          phone: (d['phone'] ?? AppConfig.businessWaNumber).toString(),
-          hours: (d['hours'] ?? '08.00 - 22.00 WITA').toString(),
-          latitude: ((d['latitude'] ?? -3.324200) as num).toDouble(),
-          longitude: ((d['longitude'] ?? 114.588900) as num).toDouble(),
-          isActive: d['isActive'] ?? true,
-          sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(),
-          photoUrl: (d['photoUrl'] ?? '').toString(),
-          city: (d['city'] ?? 'Banjarmasin').toString(),
-          isMainBranch: d['isMainBranch'] ?? false,
-          storeArea: (d['storeArea'] ?? '50 m²').toString(),
-          mapsUrl: (d['mapsUrl'] ?? '').toString(),
-          description: (d['description'] ?? '').toString(),
+          id: doc.id, name: (d['name'] ?? 'Cabang 2S').toString(), address: (d['address'] ?? '-').toString(),
+          phone: (d['phone'] ?? AppConfig.businessWaNumber).toString(), hours: (d['hours'] ?? '08.00 - 22.00 WITA').toString(),
+          latitude: ((d['latitude'] ?? -3.324200) as num).toDouble(), longitude: ((d['longitude'] ?? 114.588900) as num).toDouble(),
+          isActive: d['isActive'] ?? true, sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(),
+          photoUrl: (d['photoUrl'] ?? '').toString(), city: (d['city'] ?? 'Banjarmasin').toString(),
+          isMainBranch: d['isMainBranch'] ?? false, storeArea: (d['storeArea'] ?? '50 m²').toString(),
+          mapsUrl: (d['mapsUrl'] ?? '').toString(), description: (d['description'] ?? '').toString(),
         );
       }).toList();
       notifyListeners();
@@ -443,44 +405,21 @@ class AppDataController extends ChangeNotifier {
   }
 
   Future<void> addOrUpdateBranch({
-    String? id,
-    required String name,
-    required String address,
-    required String phone,
-    required String hours,
-    required double latitude,
-    required double longitude,
-    bool isActive = true,
-    int sortOrder = 1,
-    String photoUrl = '',
-    String city = 'Banjarmasin',
-    bool isMainBranch = false,
-    String storeArea = '50 m²',
-    String mapsUrl = '',
-    String description = '',
+    String? id, required String name, required String address, required String phone, required String hours,
+    required double latitude, required double longitude, bool isActive = true, int sortOrder = 1,
+    String photoUrl = '', String city = 'Banjarmasin', bool isMainBranch = false, String storeArea = '50 m²',
+    String mapsUrl = '', String description = '',
   }) async {
     final payload = {
-      'name': name.trim(),
-      'address': address.trim(),
-      'phone': normalizePhone(phone.trim().isEmpty ? AppConfig.businessWaNumber : phone),
-      'hours': hours.trim(),
-      'latitude': latitude,
-      'longitude': longitude,
-      'photoUrl': photoUrl.trim(),
-      'city': city.trim().isEmpty ? 'Banjarmasin' : city.trim(),
-      'isMainBranch': isMainBranch,
-      'storeArea': storeArea.trim().isEmpty ? '50 m²' : storeArea.trim(),
-      'mapsUrl': mapsUrl.trim(),
-      'description': description.trim(),
-      'isActive': isActive,
-      'sortOrder': sortOrder,
+      'name': name.trim(), 'address': address.trim(), 'phone': normalizePhone(phone.trim().isEmpty ? AppConfig.businessWaNumber : phone),
+      'hours': hours.trim(), 'latitude': latitude, 'longitude': longitude, 'photoUrl': photoUrl.trim(),
+      'city': city.trim().isEmpty ? 'Banjarmasin' : city.trim(), 'isMainBranch': isMainBranch,
+      'storeArea': storeArea.trim().isEmpty ? '50 m²' : storeArea.trim(), 'mapsUrl': mapsUrl.trim(),
+      'description': description.trim(), 'isActive': isActive, 'sortOrder': sortOrder,
       'updatedAt': FieldValue.serverTimestamp(),
     };
-    if (id != null && id.isNotEmpty) {
-      await _db.collection('branches').doc(id).update(payload);
-    } else {
-      await _db.collection('branches').add({...payload, 'createdAt': FieldValue.serverTimestamp()});
-    }
+    if (id != null && id.isNotEmpty) await _db.collection('branches').doc(id).update(payload);
+    else await _db.collection('branches').add({...payload, 'createdAt': FieldValue.serverTimestamp()});
   }
 
   Future<void> deleteBranch(String id) async => await _db.collection('branches').doc(id).delete();
@@ -517,21 +456,14 @@ class AppDataController extends ChangeNotifier {
         missionConfigs = snap.docs.map((doc) {
           final d = doc.data();
           return MissionConfig(
-            missionId: (d['missionId'] ?? doc.id).toString(),
-            title: (d['title'] ?? '-').toString(),
-            description: (d['description'] ?? '').toString(),
-            missionType: (d['missionType'] ?? 'event').toString(),
-            category: (d['category'] ?? 'Event').toString(),
-            rewardType: (d['rewardType'] ?? 'member_point').toString(),
-            rewardAmount: ((d['rewardAmount'] ?? 0) as num).toInt(),
-            startAt: (d['startAt'] as Timestamp?)?.toDate(),
-            endAt: (d['endAt'] as Timestamp?)?.toDate(),
-            resetType: (d['resetType'] ?? 'daily').toString(),
-            maxClaim: ((d['maxClaim'] ?? 1) as num).toInt(),
-            isActive: d['isActive'] ?? true,
+            missionId: (d['missionId'] ?? doc.id).toString(), title: (d['title'] ?? '-').toString(),
+            description: (d['description'] ?? '').toString(), missionType: (d['missionType'] ?? 'event').toString(),
+            category: (d['category'] ?? 'Event').toString(), rewardType: (d['rewardType'] ?? 'member_point').toString(),
+            rewardAmount: ((d['rewardAmount'] ?? 0) as num).toInt(), startAt: (d['startAt'] as Timestamp?)?.toDate(),
+            endAt: (d['endAt'] as Timestamp?)?.toDate(), resetType: (d['resetType'] ?? 'daily').toString(),
+            maxClaim: ((d['maxClaim'] ?? 1) as num).toInt(), isActive: d['isActive'] ?? true,
             requirements: Map<String, dynamic>.from((d['requirements'] as Map?) ?? {}),
-            icon: (d['icon'] ?? 'flag').toString(),
-            bannerImage: (d['bannerImage'] ?? '').toString(),
+            icon: (d['icon'] ?? 'flag').toString(), bannerImage: (d['bannerImage'] ?? '').toString(),
             sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(),
           );
         }).toList();
@@ -577,12 +509,10 @@ class AppDataController extends ChangeNotifier {
           id: doc.id, title: d['title'] ?? '-', subtitle: d['subtitle'] ?? '', description: d['description'] ?? '',
           tag: d['tag'] ?? 'PROMO', imageUrl: d['imageUrl'] ?? '', terms: d['terms'] ?? '', validUntil: d['validUntil'] ?? '',
           actionType: d['actionType'] ?? 'none', actionLabel: d['actionLabel'] ?? '', actionTarget: d['actionTarget'] ?? '',
-          sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(),
-          startAt: (d['startAt'] as Timestamp?)?.toDate(), endAt: (d['endAt'] as Timestamp?)?.toDate(),
-          isActive: d['isActive'] ?? true, createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+          sortOrder: ((d['sortOrder'] ?? 0) as num).toInt(), startAt: (d['startAt'] as Timestamp?)?.toDate(),
+          endAt: (d['endAt'] as Timestamp?)?.toDate(), isActive: d['isActive'] ?? true, createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
         );
-      }).toList()
-        ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : b.createdAt.compareTo(a.createdAt));
+      }).toList()..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : b.createdAt.compareTo(a.createdAt));
       notifyListeners();
     });
   }
@@ -653,19 +583,12 @@ class AppDataController extends ChangeNotifier {
       vouchers = snap.docs.map((doc) {
         final d = doc.data();
         return VoucherItem(
-          id: doc.id,
-          code: (d['code'] ?? '').toString().toUpperCase(),
-          title: (d['title'] ?? '').toString(),
-          description: (d['description'] ?? '').toString(),
-          terms: (d['terms'] ?? '').toString(),
-          applicableTo: (d['applicableTo'] ?? 'Semua').toString(),
-          discountAmount: ((d['discountAmount'] ?? 0) as num).toInt(),
-          minSpend: ((d['minSpend'] ?? 0) as num).toInt(),
-          pointCost: ((d['pointCost'] ?? 0) as num).toInt(),
-          validDays: ((d['validDays'] ?? 30) as num).toInt(),
-          maxPerUser: ((d['maxPerUser'] ?? 1) as num).toInt(),
-          quota: ((d['quota'] ?? -1) as num).toInt(),
-          redeemedCount: ((d['redeemedCount'] ?? 0) as num).toInt(),
+          id: doc.id, code: (d['code'] ?? '').toString().toUpperCase(), title: (d['title'] ?? '').toString(),
+          description: (d['description'] ?? '').toString(), terms: (d['terms'] ?? '').toString(),
+          applicableTo: (d['applicableTo'] ?? 'Semua').toString(), discountAmount: ((d['discountAmount'] ?? 0) as num).toInt(),
+          minSpend: ((d['minSpend'] ?? 0) as num).toInt(), pointCost: ((d['pointCost'] ?? 0) as num).toInt(),
+          validDays: ((d['validDays'] ?? 30) as num).toInt(), maxPerUser: ((d['maxPerUser'] ?? 1) as num).toInt(),
+          quota: ((d['quota'] ?? -1) as num).toInt(), redeemedCount: ((d['redeemedCount'] ?? 0) as num).toInt(),
           isActive: d['isActive'] ?? true,
         );
       }).toList();
@@ -681,10 +604,8 @@ class AppDataController extends ChangeNotifier {
         return MemberUser(
           id: doc.id, name: d['name'] ?? 'Member 2S', phone: (d['phone'] ?? doc.id).toString(),
           email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false,
-          isWaVerified: d['isWaVerified'] ?? false, points: (d['points'] ?? 0) as int,
-          gameCoins: (d['gameCoins'] ?? 100) as int,
-          affiliateBalance: ((d['affiliateBalance'] ?? 0) as num).toInt(),
-          totalAffiliateWithdrawn: ((d['totalAffiliateWithdrawn'] ?? 0) as num).toInt(),
+          isWaVerified: d['isWaVerified'] ?? false, points: (d['points'] ?? 0) as int, gameCoins: (d['gameCoins'] ?? 100) as int,
+          affiliateBalance: ((d['affiliateBalance'] ?? 0) as num).toInt(), totalAffiliateWithdrawn: ((d['totalAffiliateWithdrawn'] ?? 0) as num).toInt(),
           referralCode: d['referralCode'] ?? '2S-${doc.id}',
         );
       }).toList();
@@ -1102,7 +1023,6 @@ class AppDataController extends ChangeNotifier {
     });
   }
 
-  // TUKAR POIN KE VOUCHER DI STORE
   Future<String?> redeemStoreVoucher(VoucherItem v) async {
     if (currentUser == null) return 'Silakan login terlebih dahulu.';
     final fbToken = await _tryFbToken();
@@ -1128,7 +1048,6 @@ class AppDataController extends ChangeNotifier {
     }
   }
 
-  // PAKAI VOUCHER MILIK MEMBER
   Future<String?> useUserVoucher(UserVoucher uv, {String usedRef = '', String targetType = ''}) async {
     if (currentUser == null) return 'Silakan login terlebih dahulu.';
     final fbToken = await _tryFbToken();
