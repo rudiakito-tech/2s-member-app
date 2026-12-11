@@ -59,7 +59,6 @@ class AppDataController extends ChangeNotifier {
   bool get isAdminMode => canUseAdmin;
   bool get hasTrustedSession => _sessionToken != null && _sessionToken!.isNotEmpty;
 
-  // PENARIKAN KOMISI AFILIASI
   List<AffiliateWithdrawal> get myAffiliateWithdrawals => allAffiliateWithdrawals.where((w) => w.userId == currentUser?.phone).toList();
   int get pendingWithdrawalsCount => allAffiliateWithdrawals.where((w) => w.isPending).length;
   List<PointTransaction> get myAffiliateCommissionTransactions => pointTransactions.where((t) => t.source == 'referral' || t.description.startsWith('Komisi Affiliate') || t.referenceId.startsWith('perm_first_referral')).toList();
@@ -424,6 +423,37 @@ class AppDataController extends ChangeNotifier {
 
   Future<void> deleteBranch(String id) async => await _db.collection('branches').doc(id).delete();
 
+  // MENGAMBIL VOUCHER LANGSUNG DARI AKUN PELANGGAN (UNTUK KASIR)
+  Future<List<UserVoucher>> fetchUserVouchersDirect(String phone) async {
+    final cleanPhone = normalizePhone(phone);
+    if (cleanPhone.length < 9) return [];
+    try {
+      final snap = await _db.collection('users').doc(cleanPhone).collection('myVouchers').orderBy('redeemedAt', descending: true).get();
+      return snap.docs.map((doc) {
+        final d = doc.data();
+        return UserVoucher(
+          id: (d['id'] ?? doc.id).toString(),
+          voucherId: (d['voucherId'] ?? '').toString(),
+          code: (d['code'] ?? '').toString(),
+          title: (d['title'] ?? 'Voucher Diskon').toString(),
+          description: (d['description'] ?? '').toString(),
+          terms: (d['terms'] ?? '').toString(),
+          applicableTo: (d['applicableTo'] ?? 'Semua').toString(),
+          discountAmount: ((d['discountAmount'] ?? 0) as num).toInt(),
+          minSpend: ((d['minSpend'] ?? 0) as num).toInt(),
+          pointsSpent: ((d['pointsSpent'] ?? 0) as num).toInt(),
+          status: (d['status'] ?? 'available').toString(),
+          usedRef: (d['usedRef'] ?? '').toString(),
+          redeemedAt: (d['redeemedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+          expiresAt: (d['expiresAt'] as Timestamp?)?.toDate() ?? DateTime.now().add(const Duration(days: 30)),
+          usedAt: (d['usedAt'] as Timestamp?)?.toDate(),
+        );
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   void _listenSplashConfig() {
     _splashSub?.cancel();
     _splashSub = _db.collection('app_settings').doc('splash').snapshots().listen((snap) async {
@@ -604,8 +634,10 @@ class AppDataController extends ChangeNotifier {
         return MemberUser(
           id: doc.id, name: d['name'] ?? 'Member 2S', phone: (d['phone'] ?? doc.id).toString(),
           email: d['email'] ?? '', photoUrl: d['photoUrl'] ?? '', isEmailVerified: d['isEmailVerified'] ?? false,
-          isWaVerified: d['isWaVerified'] ?? false, points: (d['points'] ?? 0) as int, gameCoins: (d['gameCoins'] ?? 100) as int,
-          affiliateBalance: ((d['affiliateBalance'] ?? 0) as num).toInt(), totalAffiliateWithdrawn: ((d['totalAffiliateWithdrawn'] ?? 0) as num).toInt(),
+          isWaVerified: d['isWaVerified'] ?? false, points: (d['points'] ?? 0) as int,
+          gameCoins: (d['gameCoins'] ?? 100) as int,
+          affiliateBalance: ((d['affiliateBalance'] ?? 0) as num).toInt(),
+          totalAffiliateWithdrawn: ((d['totalAffiliateWithdrawn'] ?? 0) as num).toInt(),
           referralCode: d['referralCode'] ?? '2S-${doc.id}',
         );
       }).toList();
@@ -1408,35 +1440,12 @@ class AppDataController extends ChangeNotifier {
   Future<void> claimWarranty(ServiceOrder s) async => await _db.collection('services').doc(s.id).update({'warrantyClaimed': true});
   Future<void> addProduct({required String name, required String category, required int price, required int discountPercent, required int stock, String photoUrl = ''}) async => await _db.collection('products').add({'name': name.trim(), 'category': category.trim().isEmpty ? 'Aksesoris' : category.trim(), 'price': price, 'discountPercent': discountPercent.clamp(0, 90), 'stock': stock, 'photoUrl': photoUrl});
   Future<void> deleteProduct(String productId) async => await _db.collection('products').doc(productId).delete();
-
-  Future<void> addVoucher({
-    required String code,
-    required int discountAmount,
-    required int minSpend,
-    String title = '',
-    String description = '',
-    String terms = '',
-    String applicableTo = 'Semua',
-    int pointCost = 0,
-    int validDays = 30,
-    int maxPerUser = 1,
-    int quota = -1,
-  }) async {
+  Future<void> addVoucher({required String code, required int discountAmount, required int minSpend, String title = '', String description = '', String terms = '', String applicableTo = 'Semua', int pointCost = 0, int validDays = 30, int maxPerUser = 1, int quota = -1}) async {
     await _db.collection('vouchers').add({
-      'code': code.trim().toUpperCase(),
-      'title': title.trim().isEmpty ? 'Voucher Diskon ${code.trim().toUpperCase()}' : title.trim(),
-      'description': description.trim(),
-      'terms': terms.trim(),
-      'applicableTo': applicableTo,
-      'discountAmount': discountAmount,
-      'minSpend': minSpend,
-      'pointCost': pointCost,
-      'validDays': validDays,
-      'maxPerUser': maxPerUser,
-      'quota': quota,
-      'redeemedCount': 0,
-      'isActive': true,
-      'createdAt': FieldValue.serverTimestamp(),
+      'code': code.trim().toUpperCase(), 'title': title.trim().isEmpty ? 'Voucher Diskon ${code.trim().toUpperCase()}' : title.trim(),
+      'description': description.trim(), 'terms': terms.trim(), 'applicableTo': applicableTo,
+      'discountAmount': discountAmount, 'minSpend': minSpend, 'pointCost': pointCost, 'validDays': validDays,
+      'maxPerUser': maxPerUser, 'quota': quota, 'redeemedCount': 0, 'isActive': true, 'createdAt': FieldValue.serverTimestamp(),
     });
   }
 
