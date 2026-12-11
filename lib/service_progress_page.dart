@@ -4,6 +4,7 @@ import 'cloudinary_service.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
 import 'photo_viewer_page.dart';
+import 'qr_member_widgets.dart';
 import 'service_nota_page.dart';
 
 class ServiceProgressPage extends StatefulWidget {
@@ -22,6 +23,9 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
   late bool _isCostConfirmed;
   DateTime? _estimatedAt;
   late List<WarrantyPartItem> _warranties;
+
+  // VOUCHER PELANGGAN YANG DIPILIH / DIPAKAI DI SERVIS INI
+  UserVoucher? _selectedUserVoucher;
 
   late final TextEditingController _techC, _damageC, _repairC, _techNoteC, _partsC, _laborC, _discC, _paidC, _warrantyC, _spCostC, _spNoteC;
   bool _uploadingBefore = false, _uploadingAfter = false, _saving = false;
@@ -63,7 +67,70 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
   }
 
   int _num(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
-  int get _calcTotal => (_num(_partsC) + _num(_laborC) - _num(_discC)).clamp(0, 999999999);
+  
+  int get _subtotalCalc => (_num(_partsC) + _num(_laborC)).clamp(0, 999999999);
+
+  int get _calcTotal {
+    int sub = _subtotalCalc;
+    int disc = _num(_discC);
+    if (_selectedUserVoucher != null) {
+      disc += _selectedUserVoucher!.discountAmount;
+    }
+    return (sub - disc).clamp(0, 999999999);
+  }
+
+  Future<void> _scanOrSelectVoucher() async {
+    final s = widget.order;
+    if (s.customerPhone.startsWith('TEMP-')) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pelanggan memakai ID Sementara (TEMP), tidak memiliki akun voucher.')));
+      return;
+    }
+
+    final vouchers = await widget.ctrl.fetchUserVouchersDirect(s.customerPhone);
+    final available = vouchers.where((v) => v.isAvailable && (v.applicableTo == 'Semua' || v.applicableTo == 'Servis')).toList();
+
+    if (!mounted) return;
+    if (available.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pelanggan ini tidak memiliki voucher Servis / Semua yang aktif.')));
+      return;
+    }
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Pilih Voucher untuk ${s.customerName.isEmpty ? s.customerPhone : s.customerName}'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: available.length,
+            itemBuilder: (_, i) {
+              final v = available[i];
+              return Card(
+                child: ListTile(
+                  title: Text(v.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  subtitle: Text('Potongan ${widget.ctrl.formatRupiah(v.discountAmount)} • Min. ${widget.ctrl.formatRupiah(v.minSpend)}'),
+                  trailing: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: JpColors.orange),
+                    onPressed: () {
+                      if (_subtotalCalc < v.minSpend) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Subtotal servis belum mencapai minimal belanja ${widget.ctrl.formatRupiah(v.minSpend)}')));
+                        return;
+                      }
+                      setState(() => _selectedUserVoucher = v);
+                      Navigator.pop(ctx);
+                    },
+                    child: const Text('Pakai'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup'))],
+      ),
+    );
+  }
 
   Future<void> _uploadPhoto({required bool isBefore}) async {
     setState(() => isBefore ? _uploadingBefore = true : _uploadingAfter = true);
@@ -123,12 +190,18 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
       technician: _techC.text,
       laborCost: _num(_laborC),
       customerPartsCost: _num(_partsC),
-      discount: _num(_discC),
+      discount: _num(_discC) + (_selectedUserVoucher?.discountAmount ?? 0),
       isCostConfirmed: _isCostConfirmed,
       paymentMethod: _paymentMethod,
       estimatedCompletionAt: _estimatedAt,
       warrantyItems: finalWarr,
     );
+
+    // JIKA VOUCHER DIPAKAI DAN BELUM DITANDAI DIGUNAKAN
+    if (_selectedUserVoucher != null && !widget.order.customerPhone.startsWith('TEMP-')) {
+      await widget.ctrl.useUserVoucher(_selectedUserVoucher!, usedRef: widget.order.invoiceNo, targetType: 'Servis');
+    }
+
     if (!mounted) return;
     setState(() => _saving = false);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Detail & progres service berhasil diperbarui!')));
@@ -189,7 +262,6 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
                   children: [
-                    // 1. KARTU DATA BAKU (TERKUNCI / READ-ONLY)
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(color: JpColors.navy, borderRadius: BorderRadius.circular(18), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 10, offset: const Offset(0, 4))]),
@@ -227,7 +299,6 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                     ),
                     const SizedBox(height: 12),
 
-                    // 2. FOTO BEFORE & AFTER (KLIK -> ZOOM/DOWNLOAD/TANYA + UPLOAD CLOUDINARY)
                     _whiteCard(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         const Text('Foto Before & After (Tap foto untuk Zoom)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
@@ -242,7 +313,6 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                     const SizedBox(height: 12),
 
                     if (widget.isAdmin) ...[
-                      // 3. TEKNISI, ESTIMASI & DETAIL PERBAIKAN
                       _whiteCard(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           const Text('Teknisi, Estimasi & Detail Perbaikan', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
@@ -265,7 +335,6 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                       ),
                       const SizedBox(height: 12),
 
-                      // 4. RINCIAN BIAYA PELANGGAN, MULTI-GARANSI & PEMBAYARAN
                       _whiteCard(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           const Text('Rincian Biaya, Garansi & Pembayaran', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
@@ -277,10 +346,45 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                           ]),
                           const SizedBox(height: 8),
                           Row(children: [
-                            Expanded(child: TextField(controller: _discC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Diskon (Rp)', border: OutlineInputBorder()))),
+                            Expanded(child: TextField(controller: _discC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Diskon Manual (Rp)', border: OutlineInputBorder()))),
                             const SizedBox(width: 8),
                             SizedBox(width: 110, child: TextField(controller: _warrantyC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Garansi (Hr)', border: OutlineInputBorder()))),
                           ]),
+                          const SizedBox(height: 8),
+
+                          // PILIH VOUCHER PELANGGAN DI UPDATE PROGRESS
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(color: const Color(0xFFFFFBF2), borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.confirmation_number, color: Color(0xFF7B1FA2), size: 22),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text('Voucher Pelanggan (Opsional)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
+                                      Text(
+                                        _selectedUserVoucher != null ? '${_selectedUserVoucher!.title} (-${widget.ctrl.formatRupiah(_selectedUserVoucher!.discountAmount)})' : 'Belum ada voucher dipilih',
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: _selectedUserVoucher != null ? Colors.green[800] : JpColors.navyMuted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_selectedUserVoucher != null)
+                                  IconButton(icon: const Icon(Icons.close, color: Colors.red, size: 18), onPressed: () => setState(() => _selectedUserVoucher = null))
+                                else
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF7B1FA2), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                                    onPressed: _scanOrSelectVoucher,
+                                    icon: const Icon(Icons.search, size: 15),
+                                    label: const Text('Pilih', style: TextStyle(fontSize: 11.5)),
+                                  ),
+                              ],
+                            ),
+                          ),
+
                           const SizedBox(height: 6),
                           ActionChip(avatar: const Icon(Icons.add, size: 15), label: const Text('Tambah Multi-Garansi Komponen', style: TextStyle(fontSize: 11.5)), onPressed: _addExtraWarrantyDialog),
                           if (_warranties.isNotEmpty)
@@ -299,53 +403,51 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                           ],
                           const SizedBox(height: 6),
                           Text('Masuk Kas Toko: ${widget.ctrl.formatRupiah(paid)} • Sisa: ${widget.ctrl.formatRupiah(sisa)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E56A0), fontSize: 12.5)),
-                        ]),
+                        ],
                       ),
-                      const SizedBox(height: 12),
+                    ),
+                    const SizedBox(height: 12),
 
-                      // 5. MODAL SPAREPART & SUMBER DANA (INTERNAL KASIR)
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(color: const Color(0xFFFFF8E6), borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.gold)),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const Text('Modal Sparepart & Sumber Dana (Internal)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
-                          const SizedBox(height: 10),
-                          TextField(controller: _spCostC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Modal Beli Sparepart (Rp)', border: OutlineInputBorder(), filled: true, fillColor: Colors.white)),
-                          const SizedBox(height: 8),
-                          TextField(controller: _spNoteC, decoration: const InputDecoration(labelText: 'Catatan Pembelian Sparepart', border: OutlineInputBorder(), filled: true, fillColor: Colors.white)),
-                          const SizedBox(height: 10),
-                          SegmentedButton<String>(segments: const [ButtonSegment(value: 'Kas Toko', label: Text('Kas Toko')), ButtonSegment(value: 'TF dari Owner', label: Text('TF dari Owner'))], selected: {_sparepartSource}, onSelectionChanged: (v) => setState(() => _sparepartSource = v.first)),
-                          const SizedBox(height: 8),
-                          Text('Estimasi Laba Kotor: ${widget.ctrl.formatRupiah(grossProfit)}', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: grossProfit >= 0 ? Colors.green[800] : Colors.red)),
-                        ]),
-                      ),
-                      const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(color: const Color(0xFFFFF8E6), borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.gold)),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('Modal Sparepart & Sumber Dana (Internal)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
+                        const SizedBox(height: 10),
+                        TextField(controller: _spCostC, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Modal Beli Sparepart (Rp)', border: OutlineInputBorder(), filled: true, fillColor: Colors.white)),
+                        const SizedBox(height: 8),
+                        TextField(controller: _spNoteC, decoration: const InputDecoration(labelText: 'Catatan Pembelian Sparepart', border: OutlineInputBorder(), filled: true, fillColor: Colors.white)),
+                        const SizedBox(height: 10),
+                        SegmentedButton<String>(segments: const [ButtonSegment(value: 'Kas Toko', label: Text('Kas Toko')), ButtonSegment(value: 'TF dari Owner', label: Text('TF dari Owner'))], selected: {_sparepartSource}, onSelectionChanged: (v) => setState(() => _sparepartSource = v.first)),
+                        const SizedBox(height: 8),
+                        Text('Estimasi Laba Kotor: ${widget.ctrl.formatRupiah(grossProfit)}', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: grossProfit >= 0 ? Colors.green[800] : Colors.red)),
+                      ]),
+                    ),
+                    const SizedBox(height: 12),
 
-                      // 6. HUBUNGI PELANGGAN VIA WA + TOMBOL SIMPAN GLOSSY
-                      _whiteCard(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          const Text('Hubungi / Kabari Pelanggan (WhatsApp)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(onPressed: () => _contactCustomerWa('status'), icon: const Icon(Icons.notifications_active, color: Colors.blue), label: const Text('Kabari Status Terakhir')),
-                          const SizedBox(height: 6),
-                          OutlinedButton.icon(onPressed: () => _contactCustomerWa('redeal'), icon: const Icon(Icons.handshake, color: JpColors.orange), label: const Text('Konfirmasi Kerusakan & Deal Harga Baru')),
-                          const SizedBox(height: 6),
-                          OutlinedButton.icon(onPressed: () => _contactCustomerWa('nota'), icon: const Icon(Icons.chat, color: Colors.green), label: const Text('Kirim e-Nota & Status Pembayaran')),
-                        ]),
-                      ),
-                      const SizedBox(height: 16),
-                      JpOrangeButton(
-                        label: _saving ? 'Menyimpan...' : 'Simpan Update Service',
-                        icon: Icons.save,
-                        loading: _saving || _uploadingBefore || _uploadingAfter,
-                        onTap: _saveUpdate,
-                      ),
-                    ],
+                    _whiteCard(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        const Text('Hubungi / Kabari Pelanggan (WhatsApp)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5, color: JpColors.navy)),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(onPressed: () => _contactCustomerWa('status'), icon: const Icon(Icons.notifications_active, color: Colors.blue), label: const Text('Kabari Status Terakhir')),
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(onPressed: () => _contactCustomerWa('redeal'), icon: const Icon(Icons.handshake, color: Colors.orange), label: const Text('Konfirmasi Kerusakan & Deal Harga Baru')),
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(onPressed: () => _contactCustomerWa('nota'), icon: const Icon(Icons.chat, color: Colors.green), label: const Text('Kirim e-Nota & Status Pembayaran')),
+                      ]),
+                    ),
+                    const SizedBox(height: 16),
+                    JpOrangeButton(
+                      label: _saving ? 'Menyimpan...' : 'Simpan Update Service',
+                      icon: Icons.save,
+                      loading: _saving || _uploadingBefore || _uploadingAfter,
+                      onTap: _saveUpdate,
+                    ),
                   ],
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -381,4 +483,3 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
         ],
       );
 }
-// AKHIR FILE service_progress_page.dart
