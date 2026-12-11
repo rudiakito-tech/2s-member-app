@@ -197,7 +197,7 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
       warrantyItems: finalWarr,
     );
 
-    // JIKA VOUCHER DIPAKAI DAN BELUM DITANDAI DIGUNAKAN
+    // TANDAI VOUCHER MENJADI SUDAH DIGUNAKAN
     if (_selectedUserVoucher != null && !widget.order.customerPhone.startsWith('TEMP-')) {
       await widget.ctrl.useUserVoucher(_selectedUserVoucher!, usedRef: widget.order.invoiceNo, targetType: 'Servis');
     }
