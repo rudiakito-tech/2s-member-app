@@ -24,7 +24,6 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
   DateTime? _estimatedAt;
   late List<WarrantyPartItem> _warranties;
 
-  // VOUCHER PELANGGAN YANG DIPILIH / DIPAKAI DI SERVIS INI
   UserVoucher? _selectedUserVoucher;
 
   late final TextEditingController _techC, _damageC, _repairC, _techNoteC, _partsC, _laborC, _discC, _paidC, _warrantyC, _spCostC, _spNoteC;
@@ -197,7 +196,6 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
       warrantyItems: finalWarr,
     );
 
-    // TANDAI VOUCHER MENJADI SUDAH DIGUNAKAN
     if (_selectedUserVoucher != null && !widget.order.customerPhone.startsWith('TEMP-')) {
       await widget.ctrl.useUserVoucher(_selectedUserVoucher!, usedRef: widget.order.invoiceNo, targetType: 'Servis');
     }
@@ -352,7 +350,6 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                           ]),
                           const SizedBox(height: 8),
 
-                          // PILIH VOUCHER PELANGGAN DI UPDATE PROGRESS
                           Container(
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(color: const Color(0xFFFFFBF2), borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
@@ -446,8 +443,8 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                   ],
                 ],
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
