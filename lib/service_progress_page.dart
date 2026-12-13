@@ -28,10 +28,11 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
   late bool _isCostConfirmed;
   DateTime? _estimatedAt;
   late List<WarrantyPartItem> _warranties;
-  UserVoucher? _selectedUserVoucher;
+  AppliedServiceVoucher? _selectedVoucher;
+  late final bool _hasLockedVoucher;
 
-  late final TextEditingController _techC, _damageC, _repairC, _techNoteC, _partsC, _laborC, _discC, _paidC, _warrantyC, _spCostC, _spNoteC;
-  bool _uploadingBefore = false, _uploadingAfter = false, _saving = false;
+  late final TextEditingController _techC, _damageC, _repairC, _techNoteC, _partsC, _laborC, _discC, _paidC, _warrantyC, _spCostC, _spNoteC, _voucherCodeC;
+  bool _uploadingBefore = false, _uploadingAfter = false, _saving = false, _checkingVoucher = false;
 
   @override
   void initState() {
@@ -46,24 +47,28 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
     _isCostConfirmed = s.isCostConfirmed;
     _estimatedAt = s.estimatedCompletionAt;
     _warranties = List<WarrantyPartItem>.from(s.warrantyItems);
+    _hasLockedVoucher = s.voucherCode.trim().isNotEmpty && s.voucherDiscount > 0;
 
     final initLabor = (s.laborCost == 0 && s.customerPartsCost == 0 && s.totalCost > 0) ? s.totalCost : s.laborCost;
+    final manualDisc = _hasLockedVoucher ? (s.discount - s.voucherDiscount).clamp(0, 999999999) : s.discount;
+
     _techC = TextEditingController(text: s.technician);
     _damageC = TextEditingController(text: s.complaint);
     _repairC = TextEditingController(text: s.replacedPart);
     _techNoteC = TextEditingController(text: s.techNote);
     _partsC = TextEditingController(text: s.customerPartsCost.toString());
     _laborC = TextEditingController(text: initLabor.toString());
-    _discC = TextEditingController(text: s.discount.toString());
+    _discC = TextEditingController(text: manualDisc.toString());
     _paidC = TextEditingController(text: s.paidAmount.toString());
     _warrantyC = TextEditingController(text: s.warrantyDays.toString());
     _spCostC = TextEditingController(text: s.sparepartCost.toString());
     _spNoteC = TextEditingController(text: s.sparepartNote);
+    _voucherCodeC = TextEditingController();
   }
 
   @override
   void dispose() {
-    for (final c in [_techC, _damageC, _repairC, _techNoteC, _partsC, _laborC, _discC, _paidC, _warrantyC, _spCostC, _spNoteC]) {
+    for (final c in [_techC, _damageC, _repairC, _techNoteC, _partsC, _laborC, _discC, _paidC, _warrantyC, _spCostC, _spNoteC, _voucherCodeC]) {
       c.dispose();
     }
     super.dispose();
@@ -71,65 +76,254 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
 
   int _num(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
   int get _subtotalCalc => (_num(_partsC) + _num(_laborC)).clamp(0, 999999999);
+  int get _activeVoucherDiscount => _hasLockedVoucher ? widget.order.voucherDiscount : (_selectedVoucher?.discountAmount ?? 0);
 
   int get _calcTotal {
-    int sub = _subtotalCalc;
-    int disc = _num(_discC);
-    if (_selectedUserVoucher != null) {
-      disc += _selectedUserVoucher!.discountAmount;
-    }
+    final sub = _subtotalCalc;
+    final disc = _num(_discC) + _activeVoucherDiscount;
     return (sub - disc).clamp(0, 999999999);
   }
 
-  Future<void> _scanOrSelectVoucher() async {
+  void _showMsg(String msg, {bool isError = false, bool isSuccess = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.red[700] : (isSuccess ? Colors.green[700] : null),
+      ),
+    );
+  }
+
+  Future<void> _scanVoucherForOrder() async {
+    final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const QrScannerPage()));
+    if (!mounted || raw == null) return;
+    final trimmed = raw.trim();
+    if (trimmed.toUpperCase().startsWith('2SMEMBER|')) {
+      _showMsg('Itu QR Kartu Member, bukan QR Voucher.', isError: true);
+      return;
+    }
+    await _applyVoucherInput(trimmed);
+  }
+
+  Future<void> _applyVoucherInput(String rawInput) async {
     final s = widget.order;
-    if (s.customerPhone.startsWith('TEMP-')) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pelanggan memakai ID Sementara (TEMP), belum ada akun voucher.')));
+    final clean = rawInput.trim();
+    if (clean.isEmpty) {
+      _showMsg('Ketik kode voucher atau scan QR terlebih dahulu.', isError: true);
       return;
     }
 
-    final vouchers = await widget.ctrl.fetchUserVouchersDirect(s.customerPhone);
-    final available = vouchers.where((v) => v.isAvailable && (v.applicableTo == 'Semua' || v.applicableTo == 'Servis')).toList();
+    final upper = clean.toUpperCase();
+    final isTemp = s.customerPhone.toUpperCase().startsWith('TEMP-');
+
+    if (upper.startsWith('2SVOUCHER|')) {
+      final parts = clean.split('|');
+      if (parts.length < 3) {
+        _showMsg('Format QR Voucher tidak valid.', isError: true);
+        return;
+      }
+      final qrOwner = widget.ctrl.normalizePhone(parts[1]);
+      final orderOwner = widget.ctrl.normalizePhone(s.customerPhone);
+      if (isTemp) {
+        _showMsg('Ditolak: Voucher pribadi milik $qrOwner tidak dapat dipakai pada transaksi Tanpa No. HP.', isError: true);
+        return;
+      }
+      if (qrOwner != orderOwner) {
+        _showMsg('Ditolak: Voucher ini milik akun lain ($qrOwner), tidak bisa dipakai untuk nota ${s.customerName.isEmpty ? orderOwner : s.customerName}!', isError: true);
+        return;
+      }
+    }
+
+    setState(() => _checkingVoucher = true);
+    final res = await widget.ctrl.validateVoucherCode(
+      rawInput: clean,
+      targetPhone: s.customerPhone,
+      targetType: 'Servis',
+      subtotal: _subtotalCalc,
+    );
+    if (!mounted) return;
+    setState(() => _checkingVoucher = false);
+
+    if (res.error != null || res.voucher == null) {
+      _showMsg(res.error ?? 'Kode voucher tidak valid.', isError: true);
+      return;
+    }
+
+    final v = res.voucher!;
+    setState(() {
+      _selectedVoucher = v;
+      _voucherCodeC.clear();
+    });
+    _showMsg(
+      '${v.isEvent ? "Promo Event" : "Voucher Member"} "${v.title}" (-${widget.ctrl.formatRupiah(v.discountAmount)}) berhasil dipasang!',
+      isSuccess: true,
+    );
+  }
+
+  Future<void> _showFilterVoucherDialog() async {
+    final s = widget.order;
+    final isTemp = s.customerPhone.toUpperCase().startsWith('TEMP-');
+
+    List<UserVoucher> userVouchers = [];
+    if (!isTemp) {
+      final allUv = await widget.ctrl.fetchUserVouchersDirect(s.customerPhone);
+      userVouchers = allUv.where((v) => v.isAvailable && (v.applicableTo == 'Semua' || v.applicableTo == 'Servis')).toList();
+    }
+
+    final eventVouchers = widget.ctrl.eventVouchers
+        .where((ev) => ev.isCurrentlyValid && (ev.applicableTo == 'Semua' || ev.applicableTo == 'Servis'))
+        .toList();
 
     if (!mounted) return;
-    if (available.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pelanggan ini tidak memiliki voucher Servis / Semua yang aktif.')));
+    if (userVouchers.isEmpty && eventVouchers.isEmpty) {
+      _showMsg(isTemp
+          ? 'Tidak ada promo event Servis yang aktif (transaksi TEMP hanya bisa memakai kode event umum).'
+          : 'Pelanggan ini tidak memiliki voucher aktif dan tidak ada promo event Servis aktif.');
       return;
     }
+
+    String query = '';
+    String filterTab = 'ALL'; // ALL | USER | EVENT | ELIGIBLE
 
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Voucher ${s.customerName.isEmpty ? s.customerPhone : s.customerName}'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: available.length,
-            itemBuilder: (_, i) {
-              final v = available[i];
-              return Card(
-                child: ListTile(
-                  title: Text(v.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text('Potongan ${widget.ctrl.formatRupiah(v.discountAmount)} • Min. ${widget.ctrl.formatRupiah(v.minSpend)}'),
-                  trailing: FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: JpColors.orange),
-                    onPressed: () {
-                      if (_subtotalCalc < v.minSpend) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Subtotal servis belum mencapai minimal belanja ${widget.ctrl.formatRupiah(v.minSpend)}')));
-                        return;
-                      }
-                      setState(() => _selectedUserVoucher = v);
-                      Navigator.pop(ctx);
-                    },
-                    child: const Text('Pakai'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final q = query.trim().toLowerCase();
+          final sub = _subtotalCalc;
+
+          final filteredUser = userVouchers.where((v) {
+            if (filterTab == 'EVENT') return false;
+            if (filterTab == 'ELIGIBLE' && sub < v.minSpend) return false;
+            if (q.isNotEmpty && !v.code.toLowerCase().contains(q) && !v.title.toLowerCase().contains(q)) return false;
+            return true;
+          }).toList();
+
+          final filteredEvent = eventVouchers.where((ev) {
+            if (filterTab == 'USER') return false;
+            if (filterTab == 'ELIGIBLE' && sub < ev.minSpend) return false;
+            if (q.isNotEmpty && !ev.code.toLowerCase().contains(q) && !ev.title.toLowerCase().contains(q)) return false;
+            return true;
+          }).toList();
+
+          return AlertDialog(
+            title: Text('Filter Voucher • ${s.customerName.isEmpty ? s.customerPhone : s.customerName}'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 410,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    onChanged: (v) => setDlg(() => query = v),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      prefixIcon: Icon(Icons.search, size: 18),
+                      hintText: 'Filter kode atau nama voucher...',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup'))],
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        ChoiceChip(label: const Text('Semua', style: TextStyle(fontSize: 11)), selected: filterTab == 'ALL', onSelected: (_) => setDlg(() => filterTab = 'ALL')),
+                        const SizedBox(width: 6),
+                        if (!isTemp) ...[
+                          ChoiceChip(label: Text('Akun (${userVouchers.length})', style: const TextStyle(fontSize: 11)), selected: filterTab == 'USER', onSelected: (_) => setDlg(() => filterTab = 'USER')),
+                          const SizedBox(width: 6),
+                        ],
+                        ChoiceChip(label: Text('Event (${eventVouchers.length})', style: const TextStyle(fontSize: 11)), selected: filterTab == 'EVENT', onSelected: (_) => setDlg(() => filterTab = 'EVENT')),
+                        const SizedBox(width: 6),
+                        ChoiceChip(label: const Text('Cocok Nominal', style: TextStyle(fontSize: 11)), selected: filterTab == 'ELIGIBLE', onSelected: (_) => setDlg(() => filterTab = 'ELIGIBLE')),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: (filteredUser.isEmpty && filteredEvent.isEmpty)
+                        ? const Center(child: Text('Tidak ada voucher yang cocok dengan filter.', style: TextStyle(color: JpColors.navyMuted, fontSize: 12.5)))
+                        : ListView(
+                            children: [
+                              if (filteredUser.isNotEmpty) ...[
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 4),
+                                  child: Text('Voucher Milik Pelanggan', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12, color: Color(0xFF7B1FA2))),
+                                ),
+                                ...filteredUser.map((v) {
+                                  final eligible = sub >= v.minSpend;
+                                  return Card(
+                                    child: ListTile(
+                                      dense: true,
+                                      title: Text(v.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      subtitle: Text('${v.code} • Potongan ${widget.ctrl.formatRupiah(v.discountAmount)} • Min. ${widget.ctrl.formatRupiah(v.minSpend)}', style: const TextStyle(fontSize: 11)),
+                                      trailing: FilledButton(
+                                        style: FilledButton.styleFrom(backgroundColor: eligible ? JpColors.orange : Colors.grey),
+                                        onPressed: () {
+                                          if (!eligible) {
+                                            ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Subtotal servis belum mencapai minimal ${widget.ctrl.formatRupiah(v.minSpend)}')));
+                                            return;
+                                          }
+                                          setState(() {
+                                            _selectedVoucher = AppliedServiceVoucher(
+                                              id: v.id,
+                                              kind: 'user',
+                                              code: v.code,
+                                              title: v.title,
+                                              applicableTo: v.applicableTo,
+                                              discountAmount: v.discountAmount,
+                                              minSpend: v.minSpend,
+                                              ownerPhone: widget.ctrl.normalizePhone(s.customerPhone),
+                                            );
+                                          });
+                                          Navigator.pop(ctx);
+                                        },
+                                        child: const Text('Pakai', style: TextStyle(fontSize: 11.5)),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                                const SizedBox(height: 8),
+                              ],
+                              if (filteredEvent.isNotEmpty) ...[
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 4),
+                                  child: Text('Voucher Diskon Event (Kode Umum)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12, color: Color(0xFF0F766E))),
+                                ),
+                                ...filteredEvent.map((ev) {
+                                  final eligible = sub >= ev.minSpend;
+                                  final quotaText = ev.quota < 0 ? 'Kuota ∞' : 'Sisa ${ev.quota - ev.usedCount}';
+                                  return Card(
+                                    child: ListTile(
+                                      dense: true,
+                                      title: Text(ev.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      subtitle: Text('${ev.code} • -${widget.ctrl.formatRupiah(ev.discountAmount)} • Min. ${widget.ctrl.formatRupiah(ev.minSpend)} • $quotaText', style: const TextStyle(fontSize: 11)),
+                                      trailing: FilledButton(
+                                        style: FilledButton.styleFrom(backgroundColor: eligible ? const Color(0xFF0F766E) : Colors.grey),
+                                        onPressed: () async {
+                                          if (!eligible) {
+                                            ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Subtotal servis belum mencapai minimal ${widget.ctrl.formatRupiah(ev.minSpend)}')));
+                                            return;
+                                          }
+                                          Navigator.pop(ctx);
+                                          await _applyVoucherInput(ev.code);
+                                        },
+                                        child: const Text('Pakai', style: TextStyle(fontSize: 11.5)),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup'))],
+          );
+        },
       ),
     );
   }
@@ -183,6 +377,28 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
   }
 
   Future<void> _saveUpdate() async {
+    final s = widget.order;
+    final newVoucher = !_hasLockedVoucher ? _selectedVoucher : null;
+
+    if (newVoucher != null) {
+      if (_subtotalCalc < newVoucher.minSpend) {
+        _showMsg('Subtotal saat ini belum memenuhi minimal belanja voucher (${widget.ctrl.formatRupiah(newVoucher.minSpend)}).', isError: true);
+        return;
+      }
+      setState(() => _saving = true);
+      final check = await widget.ctrl.validateVoucherCode(
+        rawInput: newVoucher.isUserVoucher ? '2SVOUCHER|${s.customerPhone}|${newVoucher.id}|${newVoucher.code}' : newVoucher.code,
+        targetPhone: s.customerPhone,
+        targetType: 'Servis',
+        subtotal: _subtotalCalc,
+      );
+      if (check.error != null) {
+        if (mounted) setState(() => _saving = false);
+        _showMsg(check.error!, isError: true);
+        return;
+      }
+    }
+
     final total = _calcTotal;
     final paid = _paymentStatus == 'Lunas' ? total : (_paymentStatus == 'DP' ? _num(_paidC) : 0);
     final wDays = _warrantyC.text.trim() == '0' ? 0 : (_num(_warrantyC) == 0 ? 30 : _num(_warrantyC));
@@ -190,7 +406,7 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
 
     setState(() => _saving = true);
     await widget.ctrl.updateServiceProgress(
-      widget.order,
+      s,
       status: _status,
       complaint: _damageC.text,
       repairAction: _repairC.text,
@@ -207,20 +423,32 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
       technician: _techC.text,
       laborCost: _num(_laborC),
       customerPartsCost: _num(_partsC),
-      discount: _num(_discC) + (_selectedUserVoucher?.discountAmount ?? 0),
+      discount: _num(_discC) + _activeVoucherDiscount,
+      voucherCode: _hasLockedVoucher ? s.voucherCode : (newVoucher?.code ?? ''),
+      voucherTitle: _hasLockedVoucher ? s.voucherTitle : (newVoucher?.title ?? ''),
+      voucherKind: _hasLockedVoucher ? s.voucherKind : (newVoucher?.kind ?? ''),
+      voucherDiscount: _hasLockedVoucher ? s.voucherDiscount : (newVoucher?.discountAmount ?? 0),
       isCostConfirmed: _isCostConfirmed,
       paymentMethod: _paymentMethod,
       estimatedCompletionAt: _estimatedAt,
       warrantyItems: finalWarr,
     );
 
-    if (_selectedUserVoucher != null && !widget.order.customerPhone.startsWith('TEMP-')) {
-      await widget.ctrl.useUserVoucher(_selectedUserVoucher!, usedRef: widget.order.invoiceNo, targetType: 'Servis');
+    if (newVoucher != null) {
+      final vErr = await widget.ctrl.useAppliedServiceVoucher(
+        newVoucher,
+        usedRef: s.invoiceNo,
+        targetPhone: s.customerPhone,
+        subtotal: _subtotalCalc,
+      );
+      if (vErr != null && mounted) {
+        _showMsg('Progress tersimpan, namun status voucher gagal dicatat: $vErr', isError: true);
+      }
     }
 
     if (!mounted) return;
     setState(() => _saving = false);
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Detail & progres service berhasil diperbarui!')));
+    _showMsg('Detail & progres service berhasil diperbarui!', isSuccess: true);
     Navigator.pop(context);
   }
 
@@ -248,6 +476,166 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
       msg = '*e-Nota & Update 2S Service HP*\nNo. Nota: ${s.invoiceNo}\nPelanggan: $nama\nUnit: ${s.fullDeviceName}\nStatus: *$_status*\nTotal: *${widget.ctrl.formatRupiah(total)}*\nBayar: $_paymentStatus (Masuk: ${widget.ctrl.formatRupiah(paid)}, Sisa: ${widget.ctrl.formatRupiah(sisa)})$claimLine';
     }
     await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(msg)}'), mode: LaunchMode.externalApplication);
+  }
+
+  Widget _buildVoucherSection() {
+    final s = widget.order;
+
+    if (_hasLockedVoucher) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEAF7EE),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.green),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.verified, color: Colors.green, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text('Voucher Terpasang di Nota', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
+                        child: Text(s.voucherKind == 'event' ? 'EVENT' : 'AKUN', style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: Colors.green)),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '${s.voucherTitle.isNotEmpty ? s.voucherTitle : "Voucher"} (${s.voucherCode}) • -${widget.ctrl.formatRupiah(s.voucherDiscount)}',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.green[900]),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.lock_outline, size: 18, color: Colors.green),
+          ],
+        ),
+      );
+    }
+
+    final v = _selectedVoucher;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBF2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: v != null ? Colors.green : JpColors.gold),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.confirmation_number, color: v != null ? Colors.green[700] : const Color(0xFF7B1FA2), size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text('Voucher / Kode Promo Event', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: JpColors.navy)),
+                        if (v != null) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: (v.isEvent ? const Color(0xFF0F766E) : const Color(0xFF7B1FA2)).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              v.isEvent ? 'EVENT' : 'AKUN',
+                              style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: v.isEvent ? const Color(0xFF0F766E) : const Color(0xFF7B1FA2)),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      v != null
+                          ? '${v.title} (${v.code}) • -${widget.ctrl.formatRupiah(v.discountAmount)}'
+                          : 'Input kode promo event / voucher pelanggan atau scan QR',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: v != null ? FontWeight.w900 : FontWeight.w600,
+                        color: v != null ? Colors.green[800] : JpColors.navyMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (v != null)
+                IconButton(
+                  tooltip: 'Hapus Voucher',
+                  icon: const Icon(Icons.close, color: Colors.red, size: 19),
+                  onPressed: () => setState(() => _selectedVoucher = null),
+                ),
+            ],
+          ),
+          if (v == null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _voucherCodeC,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      filled: true,
+                      fillColor: Colors.white,
+                      labelText: 'Ketik Kode Voucher / Event',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                SizedBox(
+                  height: 44,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: JpColors.orange, padding: const EdgeInsets.symmetric(horizontal: 14)),
+                    onPressed: _checkingVoucher ? null : () => _applyVoucherInput(_voucherCodeC.text),
+                    child: _checkingVoucher
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        : const Text('Pakai', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: JpColors.navy),
+                    onPressed: _checkingVoucher ? null : _scanVoucherForOrder,
+                    icon: const Icon(Icons.qr_code_scanner, size: 16, color: JpColors.orange),
+                    label: const Text('Scan QR Voucher', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF7B1FA2)),
+                    onPressed: _checkingVoucher ? null : _showFilterVoucherDialog,
+                    icon: const Icon(Icons.filter_list, size: 16),
+                    label: const Text('Pilih & Filter', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -431,39 +819,8 @@ class _ServiceProgressPageState extends State<ServiceProgressPage> {
                                 SizedBox(width: 110, child: TextField(controller: _warrantyC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Garansi (Hr)', border: OutlineInputBorder()))),
                               ],
                             ),
-                            const SizedBox(height: 8),
-
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(color: const Color(0xFFFFFBF2), borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.confirmation_number, color: Color(0xFF7B1FA2), size: 22),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text('Voucher Pelanggan (Opsional)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
-                                        Text(
-                                          _selectedUserVoucher != null ? '${_selectedUserVoucher!.title} (-${widget.ctrl.formatRupiah(_selectedUserVoucher!.discountAmount)})' : 'Belum ada voucher dipilih',
-                                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: _selectedUserVoucher != null ? Colors.green[800] : JpColors.navyMuted),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (_selectedUserVoucher != null)
-                                    IconButton(icon: const Icon(Icons.close, color: Colors.red, size: 18), onPressed: () => setState(() => _selectedUserVoucher = null))
-                                  else
-                                    FilledButton.icon(
-                                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF7B1FA2), padding: const EdgeInsets.symmetric(horizontal: 10)),
-                                      onPressed: _scanOrSelectVoucher,
-                                      icon: const Icon(Icons.search, size: 15),
-                                      label: const Text('Pilih', style: TextStyle(fontSize: 11.5)),
-                                    ),
-                                ],
-                              ),
-                            ),
+                            const SizedBox(height: 10),
+                            _buildVoucherSection(),
                             const SizedBox(height: 6),
 
                             ActionChip(avatar: const Icon(Icons.add, size: 15), label: const Text('Tambah Multi-Garansi Komponen', style: TextStyle(fontSize: 11.5)), onPressed: _addExtraWarrantyDialog),
