@@ -11,6 +11,44 @@ class SplashConfig {
       );
 }
 
+class HomeHeaderConfig {
+  final bool isActive;
+  final String imageUrl;
+  final String title;
+  final String actionType; // 'none', 'internal', 'url'
+  final String actionTarget;
+  final int spacerHeight;
+
+  const HomeHeaderConfig({
+    this.isActive = false,
+    this.imageUrl = '',
+    this.title = '',
+    this.actionType = 'none',
+    this.actionTarget = '',
+    this.spacerHeight = 140,
+  });
+
+  bool get hasActiveBanner => isActive && imageUrl.trim().isNotEmpty;
+
+  Map<String, dynamic> toMap() => {
+        'isActive': isActive,
+        'imageUrl': imageUrl,
+        'title': title,
+        'actionType': actionType,
+        'actionTarget': actionTarget,
+        'spacerHeight': spacerHeight,
+      };
+
+  factory HomeHeaderConfig.fromMap(Map<String, dynamic> d) => HomeHeaderConfig(
+        isActive: d['isActive'] ?? false,
+        imageUrl: (d['imageUrl'] ?? '').toString(),
+        title: (d['title'] ?? '').toString(),
+        actionType: (d['actionType'] ?? 'none').toString(),
+        actionTarget: (d['actionTarget'] ?? '').toString(),
+        spacerHeight: ((d['spacerHeight'] ?? 140) as num).toInt().clamp(110, 190),
+      );
+}
+
 class BranchItem {
   final String id, name, address, phone, hours;
   final double latitude, longitude;
