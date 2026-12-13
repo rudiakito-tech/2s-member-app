@@ -54,12 +54,16 @@ module.exports = async (req, res) => {
         });
 
         if (process.env.FONNTE_TOKEN) {
+          const returnUrl = process.env.APP_RETURN_URL || 'https://2s-member-app.vercel.app/api/open';
+          const replyMessage =
+            '✅ *Konfirmasi Akun 2S Member Berhasil!*\n\n' +
+            'Nomor WhatsApp Anda telah terverifikasi pada sistem kami. Proses masuk / pendaftaran akun Anda sedang diselesaikan secara otomatis di aplikasi.\n\n' +
+            'Klik di sini untuk kembali ke aplikasi *2S Member*:\n' +
+            returnUrl;
+
           const params = new URLSearchParams();
           params.append('target', sender);
-          params.append(
-            'message',
-            '✅ Nomor WhatsApp Anda berhasil dikonfirmasi! Silakan buka kembali aplikasi *2S Member*.'
-          );
+          params.append('message', replyMessage);
           await fetch('https://api.fonnte.com/send', {
             method: 'POST',
             headers: { Authorization: process.env.FONNTE_TOKEN },
