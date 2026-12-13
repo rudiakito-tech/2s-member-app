@@ -49,6 +49,45 @@ jobs:
             sed -i 's/<application/<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
           fi
           sed -i 's/android:label="member_2s"/android:label="2S Member"/g' android/app/src/main/AndroidManifest.xml
+          python3 - << 'EOF'
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              txt = f.read()
+
+          txt = txt.replace('android:launchMode="singleTop"', 'android:launchMode="singleTask"')
+
+          idx = txt.find('android:name=".MainActivity"')
+          if idx != -1:
+              end_act = txt.find('</activity>', idx)
+              if end_act != -1:
+                  extra = ""
+                  if 'flutter_deeplinking_enabled' not in txt:
+                      extra += (
+                          '            <meta-data\n'
+                          '                android:name="flutter_deeplinking_enabled"\n'
+                          '                android:value="false" />\n'
+                      )
+                  if 'android:scheme="member2s"' not in txt:
+                      extra += (
+                          '            <intent-filter>\n'
+                          '                <action android:name="android.intent.action.VIEW" />\n'
+                          '                <category android:name="android.intent.category.DEFAULT" />\n'
+                          '                <category android:name="android.intent.category.BROWSABLE" />\n'
+                          '                <data android:scheme="member2s" android:host="open" />\n'
+                          '            </intent-filter>\n'
+                          '            <intent-filter>\n'
+                          '                <action android:name="android.intent.action.VIEW" />\n'
+                          '                <category android:name="android.intent.category.DEFAULT" />\n'
+                          '                <category android:name="android.intent.category.BROWSABLE" />\n'
+                          '                <data android:scheme="https" android:host="2s-member-app.vercel.app" android:pathPrefix="/api/open" />\n'
+                          '            </intent-filter>\n'
+                      )
+                  if extra:
+                      txt = txt[:end_act] + extra + txt[end_act:]
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(txt)
+          EOF
           if [ -f "android/app/build.gradle.kts" ]; then
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts
           elif [ -f "android/app/build.gradle" ]; then
@@ -187,4 +226,3 @@ jobs:
         with:
           name: Sliced-PNG-Preview
           path: assets/images/
-          
