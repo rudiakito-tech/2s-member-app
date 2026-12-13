@@ -123,7 +123,8 @@ class ServiceDetailPage extends StatelessWidget {
 
   Future<void> _shareSummary(BuildContext context, ServiceOrder s) async {
     final costText = (s.isCostConfirmed && s.totalCost > 0) ? ctrl.formatRupiah(s.totalCost) : 'Menunggu konfirmasi';
-    final msg = '*Info Service 2S Service HP*\nNo. Service: ${s.id}\nNo. Nota: ${s.invoiceNo}\nUnit: ${s.fullDeviceName}\nTindakan: ${s.replacedPart}\nStatus: ${s.status}\nBiaya: $costText';
+    final vLine = s.hasVoucher ? '\nVoucher: ${s.voucherCode} (-${ctrl.formatRupiah(s.voucherDiscount)})' : '';
+    final msg = '*Info Service 2S Service HP*\nNo. Service: ${s.id}\nNo. Nota: ${s.invoiceNo}\nUnit: ${s.fullDeviceName}\nTindakan: ${s.replacedPart}\nStatus: ${s.status}$vLine\nBiaya: $costText';
     await Clipboard.setData(ClipboardData(text: msg));
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ringkasan detail service disalin!')));
     await launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(msg)}'), mode: LaunchMode.externalApplication);
@@ -136,192 +137,218 @@ class ServiceDetailPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = isPreview ? order : (ctrl.services.where((e) => e.id == order.id).firstOrNull ?? order);
-    final st = _statusStyle(s.status);
-    final timeline = _resolveTimeline(s);
-    final warranties = _resolveWarranties(s);
-    final isCancelled = s.status.toLowerCase() == 'dibatalkan' || s.status.toLowerCase() == 'batal';
-    final isDone = s.status.toLowerCase() == 'selesai' || s.status.toLowerCase() == 'diambil';
-    final isAdmin = ctrl.isAdminMode && ctrl.canUseAdmin && !isPreview;
+    return ListenableBuilder(
+      listenable: ctrl,
+      builder: (context, _) {
+        final s = isPreview ? order : (ctrl.services.where((e) => e.id == order.id).firstOrNull ?? order);
+        final st = _statusStyle(s.status);
+        final timeline = _resolveTimeline(s);
+        final warranties = _resolveWarranties(s);
+        final isCancelled = s.status.toLowerCase() == 'dibatalkan' || s.status.toLowerCase() == 'batal';
+        final isDone = s.status.toLowerCase() == 'selesai' || s.status.toLowerCase() == 'diambil';
+        final isAdmin = ctrl.isAdminMode && ctrl.canUseAdmin && !isPreview;
 
-    return Scaffold(
-      body: JpBackdrop(
-        topFuji: true,
-        bottomFuji: true,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                child: Row(children: [
-                  CircleAvatar(radius: 18, backgroundColor: Colors.white.withValues(alpha: 0.9), child: IconButton(padding: EdgeInsets.zero, icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy), onPressed: () => Navigator.pop(context))),
-                  const Expanded(child: Text('Detail Service', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy))),
-                  CircleAvatar(
-                    radius: 18, backgroundColor: Colors.white.withValues(alpha: 0.9),
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      icon: Icon(isAdmin ? Icons.tune : Icons.share, size: 17, color: isAdmin ? JpColors.orange : JpColors.navy),
-                      onPressed: isAdmin ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: ctrl, order: s, isAdmin: true))) : () => _shareSummary(context, s),
+        return Scaffold(
+          body: JpBackdrop(
+            topFuji: true,
+            bottomFuji: true,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                    child: Row(children: [
+                      CircleAvatar(radius: 18, backgroundColor: Colors.white.withValues(alpha: 0.9), child: IconButton(padding: EdgeInsets.zero, icon: const Icon(Icons.arrow_back_ios_new, size: 16, color: JpColors.navy), onPressed: () => Navigator.pop(context))),
+                      const Expanded(child: Text('Detail Service', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: JpColors.navy))),
+                      CircleAvatar(
+                        radius: 18, backgroundColor: Colors.white.withValues(alpha: 0.9),
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          icon: Icon(isAdmin ? Icons.tune : Icons.share, size: 17, color: isAdmin ? JpColors.orange : JpColors.navy),
+                          onPressed: isAdmin ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: ctrl, order: s, isAdmin: true))) : () => _shareSummary(context, s),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+                      children: [
+                        _whiteCard(child: Row(children: [
+                          Container(
+                            width: 72, height: 72,
+                            decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(14), border: Border.all(color: JpColors.inputBorder)),
+                            clipBehavior: Clip.antiAlias,
+                            child: s.beforePhotoUrl.isNotEmpty ? Image.network(s.beforePhotoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.smartphone, color: JpColors.navy, size: 34)) : const Icon(Icons.smartphone_rounded, color: JpColors.navy, size: 34),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(s.fullDeviceName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                            Text(s.replacedPart.isNotEmpty ? s.replacedPart : s.complaint, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: JpColors.navyMuted)),
+                            Text('ID: ${s.id}', style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(color: st.bg, borderRadius: BorderRadius.circular(20)),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(st.icon, size: 13, color: st.fg), const SizedBox(width: 5), Text(s.status, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: st.fg))]),
+                            ),
+                          ])),
+                        ])),
+                        const SizedBox(height: 12),
+
+                        _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                            Text('Foto Kondisi (Before & After)', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                            Text('Tap foto untuk Zoom / Tanya', style: TextStyle(fontSize: 11, color: JpColors.orange, fontWeight: FontWeight.w700)),
+                          ]),
+                          const SizedBox(height: 10),
+                          Row(children: [
+                            Expanded(child: _clickablePhotoBox(context, title: 'Foto Before', url: s.beforePhotoUrl, order: s)),
+                            const SizedBox(width: 10),
+                            Expanded(child: _clickablePhotoBox(context, title: 'Foto After', url: s.afterPhotoUrl, order: s)),
+                          ]),
+                        ])),
+                        const SizedBox(height: 12),
+
+                        _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          _infoIconRow(Icons.calendar_today, 'Tanggal Diterima', _formatDateOnly(s.createdAt)),
+                          const SizedBox(height: 8),
+                          _infoIconRow(Icons.access_time, 'Waktu Diterima', _formatTimeOnly(s.createdAt)),
+                          if (s.estimatedCompletionAt != null && !isDone && !isCancelled) ...[const SizedBox(height: 8), _infoIconRow(Icons.schedule, 'Estimasi Selesai', '${_formatDateOnly(s.estimatedCompletionAt!)} • ${_formatTimeOnly(s.estimatedCompletionAt!)}')],
+                          if (isDone && s.completedAt != null) ...[const SizedBox(height: 8), _infoIconRow(Icons.check_circle_outline, 'Waktu Selesai', '${_formatDateOnly(s.completedAt!)} • ${_formatTimeOnly(s.completedAt!)}')],
+                          const SizedBox(height: 8),
+                          _infoIconRow(Icons.receipt_long, 'No. Nota', s.invoiceNo),
+                          const SizedBox(height: 8),
+                          _infoIconRow(Icons.storefront, 'Cabang Service', s.branchName),
+                          const Divider(height: 22),
+                          const Row(children: [Icon(Icons.settings, size: 18, color: JpColors.navy), SizedBox(width: 6), Text('Detail Perbaikan', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy))]),
+                          const SizedBox(height: 8),
+                          _kvRow('Keluhan', s.complaint),
+                          if (s.techNote.isNotEmpty) _kvRow('Pemeriksaan', s.techNote),
+                          _kvRow('Tindakan', s.replacedPart),
+                          if (s.technician.isNotEmpty) _kvRow('Teknisi', s.technician),
+                        ])),
+                        const SizedBox(height: 12),
+
+                        _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('Rincian Biaya & Pembayaran', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                          const SizedBox(height: 8),
+                          if (!s.isCostConfirmed || (s.totalCost <= 0 && !isDone))
+                            Container(width: double.infinity, padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(10), border: Border.all(color: JpColors.gold)), child: const Text('Biaya akhir belum dikonfirmasi. Akan diinformasikan setelah pemeriksaan teknisi selesai.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JpColors.navy)))
+                          else ...[
+                            if (s.laborCost > 0) _kvRow('Biaya Jasa', ctrl.formatRupiah(s.laborCost)),
+                            if (s.customerPartsCost > 0) _kvRow('Harga Sparepart', ctrl.formatRupiah(s.customerPartsCost)),
+                            if (s.hasVoucher)
+                              _kvRow(
+                                s.voucherKind == 'event' ? 'Promo Event' : 'Voucher',
+                                '${s.voucherTitle.isNotEmpty ? s.voucherTitle : "Voucher"} [${s.voucherCode}]${s.voucherDiscount > 0 ? " (-${ctrl.formatRupiah(s.voucherDiscount)})" : ""}',
+                              ),
+                            if (s.discount > 0) _kvRow('Total Diskon', '- ${ctrl.formatRupiah(s.discount)}'),
+                            const Divider(height: 16),
+                            _kvRow('Total Biaya', ctrl.formatRupiah(s.totalCost), bold: true),
+                            _kvRow('Status Bayar', s.paymentStatus),
+                            if (s.paymentMethod.isNotEmpty && s.paymentMethod != '-') _kvRow('Metode', s.paymentMethod),
+                          ],
+                          if (isAdmin && !isCancelled) ...[
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF7B1FA2),
+                                  side: const BorderSide(color: Color(0xFF7B1FA2)),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: ctrl, order: s, isAdmin: true))),
+                                icon: const Icon(Icons.confirmation_number_outlined, size: 17),
+                                label: Text(s.hasVoucher ? 'Kelola Detail & Pembayaran (Admin)' : 'Pasang Voucher / Update Biaya (Admin)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                              ),
+                            ),
+                          ],
+                        ])),
+                        const SizedBox(height: 12),
+
+                        _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('Status Service', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                          const SizedBox(height: 12),
+                          ...List.generate(timeline.length, (i) {
+                            final step = timeline[i], isLast = i == timeline.length - 1;
+                            final dotColor = step.isActive ? (isCancelled ? Colors.red : JpColors.orange) : (step.isDone ? const Color(0xFF2E9E49) : JpColors.navyMuted.withValues(alpha: 0.35));
+                            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Column(children: [
+                                Container(width: 22, height: 22, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle), child: Icon(step.isDone || step.isActive ? (isCancelled && step.isActive ? Icons.close : Icons.check) : Icons.circle, size: 13, color: Colors.white)),
+                                if (!isLast) Container(width: 2, height: 34, color: dotColor.withValues(alpha: 0.4)),
+                              ]),
+                              const SizedBox(width: 12),
+                              Expanded(child: Padding(padding: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(step.title, style: TextStyle(fontSize: 13.5, fontWeight: step.isDone || step.isActive ? FontWeight.w800 : FontWeight.w600, color: step.isDone || step.isActive ? JpColors.navy : JpColors.navyMuted)),
+                                if (step.timestamp != null) Text(ctrl.formatDateTime(step.timestamp!), style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                                if (step.note.isNotEmpty) Text(step.note, style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569))),
+                              ]))),
+                            ]);
+                          }),
+                        ])),
+                        const SizedBox(height: 12),
+
+                        _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Row(children: [Icon(Icons.verified_user, color: JpColors.navy, size: 19), SizedBox(width: 8), Text('Informasi Garansi', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy))]),
+                          const SizedBox(height: 10),
+                          if (warranties.isEmpty)
+                            const Text('Tidak ada garansi aktif untuk transaksi ini.', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted))
+                          else
+                            ...warranties.map((w) {
+                              final start = s.completedAt ?? s.createdAt;
+                              final end = start.add(Duration(days: w.durationDays));
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold.withValues(alpha: 0.7))),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text('${w.componentName} (${w.durationDays} Hari)', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)),
+                                  const SizedBox(height: 3),
+                                  Text('${_formatDateOnly(start)} s/d ${_formatDateOnly(end)}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: JpColors.navyMuted)),
+                                  const SizedBox(height: 8),
+                                  WarrantyCountdownBadge(endDate: end, isServiceDone: isDone),
+                                  const SizedBox(height: 6),
+                                  Text('Ketentuan: ${w.terms}', style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                                ]),
+                              );
+                            }),
+                        ])),
+                        const SizedBox(height: 14),
+
+                        JpOrangeButton(label: 'Lihat Nota', icon: Icons.receipt_long, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceNotaPage(ctrl: ctrl, order: s)))),
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          Expanded(child: _whiteOutlineBtn(Icons.share, 'Bagikan Nota', () => _shareSummary(context, s))),
+                          const SizedBox(width: 8),
+                          Expanded(child: _whiteOutlineBtn(Icons.location_on_outlined, 'Lokasi Cabang', () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))))),
+                        ]),
+                        if (ctrl.isAdminMode && ctrl.canUseAdmin) ...[
+                          const SizedBox(height: 8),
+                          _whiteOutlineBtn(Icons.build_circle_outlined, 'Service Lagi (Buat Nota Baru)', () => Navigator.push(context, MaterialPageRoute(builder: (_) => CreateNotaPage(ctrl: ctrl)))),
+                        ],
+                        const SizedBox(height: 16),
+
+                        _whiteCard(child: Row(children: [
+                          Image.asset('assets/images/mascot_girl.png', height: 68, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const CircleAvatar(radius: 28, backgroundColor: Color(0xFFFFD54F), child: Icon(Icons.support_agent, color: JpColors.navy, size: 30))),
+                          const SizedBox(width: 12),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Text('Butuh Bantuan?', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: JpColors.navy)),
+                            const Text('Hubungi kami jika ada kendala setelah service.', style: TextStyle(fontSize: 11.5, color: JpColors.navyMuted)),
+                            const SizedBox(height: 6),
+                            SizedBox(height: 36, child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: JpColors.navy, padding: const EdgeInsets.symmetric(horizontal: 14)), onPressed: () => _contactUsWa(s), icon: const Icon(Icons.headset_mic, size: 16), label: const Text('Hubungi Kami', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)))),
+                          ])),
+                        ])),
+                      ],
                     ),
                   ),
-                ]),
+                ],
               ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
-                  children: [
-                    _whiteCard(child: Row(children: [
-                      Container(
-                        width: 72, height: 72,
-                        decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(14), border: Border.all(color: JpColors.inputBorder)),
-                        clipBehavior: Clip.antiAlias,
-                        child: s.beforePhotoUrl.isNotEmpty ? Image.network(s.beforePhotoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.smartphone, color: JpColors.navy, size: 34)) : const Icon(Icons.smartphone_rounded, color: JpColors.navy, size: 34),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(s.fullDeviceName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: JpColors.navy)),
-                        Text(s.replacedPart.isNotEmpty ? s.replacedPart : s.complaint, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: JpColors.navyMuted)),
-                        Text('ID: ${s.id}', style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(color: st.bg, borderRadius: BorderRadius.circular(20)),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(st.icon, size: 13, color: st.fg), const SizedBox(width: 5), Text(s.status, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: st.fg))]),
-                        ),
-                      ])),
-                    ])),
-                    const SizedBox(height: 12),
-
-                    _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                        Text('Foto Kondisi (Before & After)', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
-                        Text('Tap foto untuk Zoom / Tanya', style: TextStyle(fontSize: 11, color: JpColors.orange, fontWeight: FontWeight.w700)),
-                      ]),
-                      const SizedBox(height: 10),
-                      Row(children: [
-                        Expanded(child: _clickablePhotoBox(context, title: 'Foto Before', url: s.beforePhotoUrl, order: s)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _clickablePhotoBox(context, title: 'Foto After', url: s.afterPhotoUrl, order: s)),
-                      ]),
-                    ])),
-                    const SizedBox(height: 12),
-
-                    _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      _infoIconRow(Icons.calendar_today, 'Tanggal Diterima', _formatDateOnly(s.createdAt)),
-                      const SizedBox(height: 8),
-                      _infoIconRow(Icons.access_time, 'Waktu Diterima', _formatTimeOnly(s.createdAt)),
-                      if (s.estimatedCompletionAt != null && !isDone && !isCancelled) ...[const SizedBox(height: 8), _infoIconRow(Icons.schedule, 'Estimasi Selesai', '${_formatDateOnly(s.estimatedCompletionAt!)} • ${_formatTimeOnly(s.estimatedCompletionAt!)}')],
-                      if (isDone && s.completedAt != null) ...[const SizedBox(height: 8), _infoIconRow(Icons.check_circle_outline, 'Waktu Selesai', '${_formatDateOnly(s.completedAt!)} • ${_formatTimeOnly(s.completedAt!)}')],
-                      const SizedBox(height: 8),
-                      _infoIconRow(Icons.receipt_long, 'No. Nota', s.invoiceNo),
-                      const SizedBox(height: 8),
-                      _infoIconRow(Icons.storefront, 'Cabang Service', s.branchName),
-                      const Divider(height: 22),
-                      const Row(children: [Icon(Icons.settings, size: 18, color: JpColors.navy), SizedBox(width: 6), Text('Detail Perbaikan', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy))]),
-                      const SizedBox(height: 8),
-                      _kvRow('Keluhan', s.complaint),
-                      if (s.techNote.isNotEmpty) _kvRow('Pemeriksaan', s.techNote),
-                      _kvRow('Tindakan', s.replacedPart),
-                      if (s.technician.isNotEmpty) _kvRow('Teknisi', s.technician),
-                    ])),
-                    const SizedBox(height: 12),
-
-                    _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('Rincian Biaya & Pembayaran', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: JpColors.navy)),
-                      const SizedBox(height: 8),
-                      if (!s.isCostConfirmed || (s.totalCost <= 0 && !isDone))
-                        Container(width: double.infinity, padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(10), border: Border.all(color: JpColors.gold)), child: const Text('Biaya akhir belum dikonfirmasi. Akan diinformasikan setelah pemeriksaan teknisi selesai.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JpColors.navy)))
-                      else ...[
-                        if (s.laborCost > 0) _kvRow('Biaya Jasa', ctrl.formatRupiah(s.laborCost)),
-                        if (s.customerPartsCost > 0) _kvRow('Harga Sparepart', ctrl.formatRupiah(s.customerPartsCost)),
-                        if (s.discount > 0) _kvRow('Diskon', '- ${ctrl.formatRupiah(s.discount)}'),
-                        const Divider(height: 16),
-                        _kvRow('Total Biaya', ctrl.formatRupiah(s.totalCost), bold: true),
-                        _kvRow('Status Bayar', s.paymentStatus),
-                        if (s.paymentMethod.isNotEmpty && s.paymentMethod != '-') _kvRow('Metode', s.paymentMethod),
-                      ],
-                    ])),
-                    const SizedBox(height: 12),
-
-                    _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('Status Service', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy)),
-                      const SizedBox(height: 12),
-                      ...List.generate(timeline.length, (i) {
-                        final step = timeline[i], isLast = i == timeline.length - 1;
-                        final dotColor = step.isActive ? (isCancelled ? Colors.red : JpColors.orange) : (step.isDone ? const Color(0xFF2E9E49) : JpColors.navyMuted.withValues(alpha: 0.35));
-                        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Column(children: [
-                            Container(width: 22, height: 22, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle), child: Icon(step.isDone || step.isActive ? (isCancelled && step.isActive ? Icons.close : Icons.check) : Icons.circle, size: 13, color: Colors.white)),
-                            if (!isLast) Container(width: 2, height: 34, color: dotColor.withValues(alpha: 0.4)),
-                          ]),
-                          const SizedBox(width: 12),
-                          Expanded(child: Padding(padding: const EdgeInsets.only(bottom: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(step.title, style: TextStyle(fontSize: 13.5, fontWeight: step.isDone || step.isActive ? FontWeight.w800 : FontWeight.w600, color: step.isDone || step.isActive ? JpColors.navy : JpColors.navyMuted)),
-                            if (step.timestamp != null) Text(ctrl.formatDateTime(step.timestamp!), style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
-                            if (step.note.isNotEmpty) Text(step.note, style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569))),
-                          ]))),
-                        ]);
-                      }),
-                    ])),
-                    const SizedBox(height: 12),
-
-                    _whiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Row(children: [Icon(Icons.verified_user, color: JpColors.navy, size: 19), SizedBox(width: 8), Text('Informasi Garansi', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: JpColors.navy))]),
-                      const SizedBox(height: 10),
-                      if (warranties.isEmpty)
-                        const Text('Tidak ada garansi aktif untuk transaksi ini.', style: TextStyle(fontSize: 12.5, color: JpColors.navyMuted))
-                      else
-                        ...warranties.map((w) {
-                          final start = s.completedAt ?? s.createdAt;
-                          final end = start.add(Duration(days: w.durationDays));
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold.withValues(alpha: 0.7))),
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text('${w.componentName} (${w.durationDays} Hari)', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: JpColors.navy)),
-                              const SizedBox(height: 3),
-                              Text('${_formatDateOnly(start)} s/d ${_formatDateOnly(end)}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: JpColors.navyMuted)),
-                              const SizedBox(height: 8),
-                              WarrantyCountdownBadge(endDate: end, isServiceDone: isDone),
-                              const SizedBox(height: 6),
-                              Text('Ketentuan: ${w.terms}', style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
-                            ]),
-                          );
-                        }),
-                    ])),
-                    const SizedBox(height: 14),
-
-                    JpOrangeButton(label: 'Lihat Nota', icon: Icons.receipt_long, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceNotaPage(ctrl: ctrl, order: s)))),
-                    const SizedBox(height: 10),
-                    Row(children: [
-                      Expanded(child: _whiteOutlineBtn(Icons.share, 'Bagikan Nota', () => _shareSummary(context, s))),
-                      const SizedBox(width: 8),
-                      Expanded(child: _whiteOutlineBtn(Icons.location_on_outlined, 'Lokasi Cabang', () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))))),
-                    ]),
-                    if (ctrl.isAdminMode && ctrl.canUseAdmin) ...[
-                      const SizedBox(height: 8),
-                      _whiteOutlineBtn(Icons.build_circle_outlined, 'Service Lagi (Buat Nota Baru)', () => Navigator.push(context, MaterialPageRoute(builder: (_) => CreateNotaPage(ctrl: ctrl)))),
-                    ],
-                    const SizedBox(height: 16),
-
-                    _whiteCard(child: Row(children: [
-                      Image.asset('assets/images/mascot_girl.png', height: 68, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const CircleAvatar(radius: 28, backgroundColor: Color(0xFFFFD54F), child: Icon(Icons.support_agent, color: JpColors.navy, size: 30))),
-                      const SizedBox(width: 12),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('Butuh Bantuan?', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: JpColors.navy)),
-                        const Text('Hubungi kami jika ada kendala setelah service.', style: TextStyle(fontSize: 11.5, color: JpColors.navyMuted)),
-                        const SizedBox(height: 6),
-                        SizedBox(height: 36, child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: JpColors.navy, padding: const EdgeInsets.symmetric(horizontal: 14)), onPressed: () => _contactUsWa(s), icon: const Icon(Icons.headset_mic, size: 16), label: const Text('Hubungi Kami', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)))),
-                      ])),
-                    ])),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
