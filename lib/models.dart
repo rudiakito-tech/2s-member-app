@@ -179,8 +179,9 @@ class ServiceOrder {
   final String id, invoiceNo, customerPhone, customerName, brand, deviceType, deviceName, complaint, replacedPart;
   final String beforePhotoUrl, afterPhotoUrl, claimCode, paymentStatus, sparepartSource, sparepartNote, techNote;
   final String branchName, branchAddress, technician, paymentMethod;
+  final String voucherCode, voucherTitle, voucherKind;
   String status;
-  final int totalCost, paidAmount, sparepartCost, warrantyDays, laborCost, customerPartsCost, discount, awardedPointsAmount;
+  final int totalCost, paidAmount, sparepartCost, warrantyDays, laborCost, customerPartsCost, discount, voucherDiscount, awardedPointsAmount;
   final DateTime createdAt;
   final DateTime? estimatedCompletionAt, completedAt;
   final bool isCostConfirmed, pointsReversed;
@@ -215,6 +216,10 @@ class ServiceOrder {
     this.laborCost = 0,
     this.customerPartsCost = 0,
     this.discount = 0,
+    this.voucherCode = '',
+    this.voucherTitle = '',
+    this.voucherKind = '',
+    this.voucherDiscount = 0,
     this.estimatedCompletionAt,
     this.completedAt,
     this.isCostConfirmed = true,
@@ -232,6 +237,7 @@ class ServiceOrder {
 
   String get fullDeviceName => '$brand $deviceType'.trim().isNotEmpty ? '$brand $deviceType'.trim() : deviceName;
   int get remainingPayment => paymentStatus == 'Lunas' ? 0 : ((totalCost - paidAmount) < 0 ? 0 : (totalCost - paidAmount));
+  bool get hasVoucher => voucherCode.trim().isNotEmpty || voucherDiscount > 0;
   DateTime get warrantyExpiredAt => (completedAt ?? createdAt).add(Duration(days: warrantyDays));
   int get remainingWarrantyDays {
     final diff = warrantyExpiredAt.difference(DateTime.now()).inDays;
@@ -302,6 +308,64 @@ class UserVoucher {
   bool get isExpired => !isUsed && DateTime.now().isAfter(expiresAt);
   bool get isAvailable => status == 'available' && !isExpired;
   String get statusLabel => isUsed ? 'Sudah Digunakan' : (isExpired ? 'Kadaluarsa' : 'Tersedia');
+}
+
+/// Voucher Diskon Event / Promo Umum (tidak harus tersimpan di akun member)
+class EventVoucher {
+  final String id, code, title, description, terms, applicableTo;
+  final int discountAmount, minSpend, quota, usedCount, maxPerUser;
+  final bool memberOnly, isActive;
+  final DateTime? startAt, expiresAt, createdAt;
+
+  const EventVoucher({
+    required this.id,
+    required this.code,
+    required this.title,
+    this.description = '',
+    this.terms = '',
+    this.applicableTo = 'Servis',
+    required this.discountAmount,
+    this.minSpend = 0,
+    this.quota = -1,
+    this.usedCount = 0,
+    this.maxPerUser = 1,
+    this.memberOnly = false,
+    this.isActive = true,
+    this.startAt,
+    this.expiresAt,
+    this.createdAt,
+  });
+
+  bool get hasQuota => quota < 0 || usedCount < quota;
+  bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
+  bool get isStarted => startAt == null || !DateTime.now().isBefore(startAt!);
+  bool get isCurrentlyValid => isActive && isStarted && !isExpired && hasQuota;
+}
+
+/// Representasi voucher terpilih pada nota/detail service (baik voucher akun member maupun voucher event)
+class AppliedServiceVoucher {
+  final String id;
+  final String kind; // 'user' | 'event'
+  final String code;
+  final String title;
+  final String applicableTo;
+  final int discountAmount;
+  final int minSpend;
+  final String ownerPhone;
+
+  const AppliedServiceVoucher({
+    required this.id,
+    required this.kind,
+    required this.code,
+    required this.title,
+    this.applicableTo = 'Semua',
+    required this.discountAmount,
+    this.minSpend = 0,
+    this.ownerPhone = '',
+  });
+
+  bool get isEvent => kind == 'event';
+  bool get isUserVoucher => kind == 'user';
 }
 
 class StoreOrder {
