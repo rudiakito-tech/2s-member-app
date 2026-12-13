@@ -8,6 +8,8 @@ if (!admin.apps.length) {
 }
 
 const db = admin.firestore();
+const GITHUB_REPO = 'rudiakito-tech/2s-member-app';
+const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -18,10 +20,37 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-function normalizePhone(raw) {
-  let d = String(raw || '').replace(/\D/g, '');
-  if (d.startsWith('0')) d = '62' + d.substring(1);
-  return d;
+async function resolveGithubApkUrl() {
+  if (process.env.APK_DOWNLOAD_URL) {
+    return process.env.APK_DOWNLOAD_URL;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2000);
+  try {
+    const resp = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: {
+        'User-Agent': '2S-Member-Vercel',
+        Accept: 'application/vnd.github+json',
+      },
+      signal: controller.signal,
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      const assets = Array.isArray(data.assets) ? data.assets : [];
+      const apkAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
+      if (apkAsset && apkAsset.browser_download_url) {
+        return String(apkAsset.browser_download_url);
+      }
+      if (data.html_url) {
+        return String(data.html_url);
+      }
+    }
+  } catch (_) {
+    // Abaikan jika timeout/private, pakai fallback halaman releases
+  } finally {
+    clearTimeout(timer);
+  }
+  return GITHUB_RELEASES_URL;
 }
 
 module.exports = async (req, res) => {
@@ -29,7 +58,8 @@ module.exports = async (req, res) => {
   const code = rawCode.replace(/[^A-Z0-9_-]/g, '');
 
   let referrerName = '';
-  if (code) {
+  const lookupPromise = (async () => {
+    if (!code) return;
     try {
       const snap = await db
         .collection('users')
@@ -39,34 +69,24 @@ module.exports = async (req, res) => {
       if (!snap.empty) {
         referrerName = String(snap.docs[0].data().name || '').trim();
       }
-    } catch (_) {
-      // Abaikan jika gagal lookup, tetap tampilkan halaman referral
-    }
-  }
+    } catch (_) {}
+  })();
+
+  const [_, downloadUrl] = await Promise.all([lookupPromise, resolveGithubApkUrl()]);
 
   const pkg = 'com.duas.service.member_2s';
   const intentUrl = `intent://open#Intent;scheme=member2s;package=${pkg};end`;
   const schemeUrl = 'member2s://open';
-
-  const adminPhones = (process.env.ADMIN_WA_NUMBERS || '6287878078074')
-    .split(',')
-    .map((s) => normalizePhone(s.trim()))
-    .filter(Boolean);
-  const adminWa = adminPhones[0] || '6287878078074';
-  const waMsg = code
-    ? `Halo Admin 2S Service, saya mau download aplikasi 2S Member. Saya punya kode referral: ${code}`
-    : 'Halo Admin 2S Service, saya mau download aplikasi 2S Member.';
-  const fallbackApkUrl = `https://wa.me/${adminWa}?text=${encodeURIComponent(waMsg)}`;
-  const downloadUrl = process.env.APK_DOWNLOAD_URL || fallbackApkUrl;
-  const downloadLabel = process.env.APK_DOWNLOAD_URL
-    ? 'Download Aplikasi 2S Member (APK)'
-    : 'Belum Punya Aplikasi? Minta Link APK ke Admin WA';
 
   const safeCode = escapeHtml(code || '2S-MEMBER');
   const safeName = escapeHtml(referrerName);
   const inviteHeadline = safeName
     ? `Undangan dari <strong>${safeName}</strong>`
     : 'Undangan Member 2S Service HP';
+  const isDirectApk = downloadUrl.toLowerCase().endsWith('.apk');
+  const downloadLabel = isDirectApk
+    ? '⬇️ Download APK 2S Member (Terbaru)'
+    : '⬇️ Download APK di GitHub Releases';
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -223,14 +243,14 @@ module.exports = async (req, res) => {
     ` : ''}
 
     <a class="btn-primary" href="${intentUrl}" onclick="copyQuietly()">Salin Kode & Buka Aplikasi 2S Member</a>
-    <a class="btn-outline" href="${downloadUrl}">${escapeHtml(downloadLabel)}</a>
+    <a class="btn-outline" href="${escapeHtml(downloadUrl)}">${escapeHtml(downloadLabel)}</a>
     <a class="btn-alt" href="${schemeUrl}">Buka Alternatif (Direct Link)</a>
 
     <div class="steps">
       <strong>Cara Pakai:</strong><br/>
-      1. Salin kode referral <strong>${safeCode}</strong> di atas.<br/>
-      2. Buka aplikasi <strong>2S Member</strong> lalu pilih <strong>Daftar Sekarang</strong>.<br/>
-      3. Tempel kode ke kolom <strong>Kode Referral</strong> untuk langsung klaim +50 poin!
+      1. Jika belum punya aplikasi, tekan tombol <strong>Download APK</strong> di atas dan install.<br/>
+      2. Salin kode referral <strong>${safeCode}</strong>.<br/>
+      3. Buka aplikasi <strong>2S Member</strong> → <strong>Daftar Sekarang</strong> → tempel ke kolom <strong>Kode Referral</strong> untuk klaim +50 poin!
     </div>
   </div>
 
