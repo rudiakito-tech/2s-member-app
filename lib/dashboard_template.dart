@@ -37,7 +37,8 @@ Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
   final phone = ctrl.normalizePhone(s.customerPhone);
   if (phone.length < 9) return;
   final claimLine = (!s.claimUsed && s.claimCode.isNotEmpty) ? '\nKode Klaim: ${s.claimCode}' : '';
-  final text = '*e-Nota 2S Service Handphone*\nNo. Nota: ${s.invoiceNo}\nTgl/Jam: ${ctrl.formatDateTime(s.createdAt)}\nPelanggan: ${s.customerName.isEmpty ? "-" : s.customerName}\nUnit: ${s.fullDeviceName}\nKerusakan: ${s.complaint}\nPerbaikan: ${s.replacedPart}\nStatus: ${s.status}\nGaransi: ${s.warrantyDays} Hr\nHarga: ${ctrl.formatRupiah(s.totalCost)}\nBayar: ${s.paymentStatus} (Masuk: ${ctrl.formatRupiah(s.paidAmount)}, Sisa: ${ctrl.formatRupiah(s.remainingPayment)})$claimLine';
+  final voucherLine = s.hasVoucher ? '\nVoucher: ${s.voucherCode} (-${ctrl.formatRupiah(s.voucherDiscount)})' : '';
+  final text = '*e-Nota 2S Service Handphone*\nNo. Nota: ${s.invoiceNo}\nTgl/Jam: ${ctrl.formatDateTime(s.createdAt)}\nPelanggan: ${s.customerName.isEmpty ? "-" : s.customerName}\nUnit: ${s.fullDeviceName}\nKerusakan: ${s.complaint}\nPerbaikan: ${s.replacedPart}\nStatus: ${s.status}\nGaransi: ${s.warrantyDays} Hr$voucherLine\nHarga: ${ctrl.formatRupiah(s.totalCost)}\nBayar: ${s.paymentStatus} (Masuk: ${ctrl.formatRupiah(s.paidAmount)}, Sisa: ${ctrl.formatRupiah(s.remainingPayment)})$claimLine';
   await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
 }
 
@@ -138,6 +139,14 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   void _openPointHistory() {
     if (widget.ctrl.isGuest) return _promptLogin('melihat Riwayat Member Point');
     Navigator.push(context, MaterialPageRoute(builder: (_) => PointHistoryPage(ctrl: widget.ctrl)));
+  }
+
+  Future<void> _handleHeaderPromoTap(HomeHeaderConfig cfg) async {
+    if (cfg.actionType == 'internal' && cfg.actionTarget.trim().isNotEmpty) {
+      await _handleMenuTap(cfg.actionTarget.trim());
+    } else if (cfg.actionType == 'url' && cfg.actionTarget.trim().startsWith('http')) {
+      await launchUrl(Uri.parse(cfg.actionTarget.trim()), mode: LaunchMode.externalApplication);
+    }
   }
 
   Future<void> _handleMenuTap(String id) async {
@@ -264,11 +273,16 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   @override
   Widget build(BuildContext context) {
     final screens = [_buildHomeScreen(), _buildCategoriesScreen(), _buildProfileScreen()];
+    final hasPromoHeader = _navIndex == 0 && widget.ctrl.homeHeaderConfig.hasActiveBanner;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: _handleSmartBack,
       child: Scaffold(
-        body: JpBackdrop(topFuji: _navIndex == 0, bottomFuji: true, child: SafeArea(child: screens[_navIndex])),
+        body: JpBackdrop(
+          topFuji: _navIndex == 0 && !hasPromoHeader,
+          bottomFuji: true,
+          child: SafeArea(child: screens[_navIndex]),
+        ),
         bottomNavigationBar: _buildBottomBar(),
       ),
     );
@@ -337,9 +351,183 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       );
 
+  Widget _buildHeadProfileRow(MemberUser? u) => Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Column(children: [
+            Stack(clipBehavior: Clip.none, children: [
+              Container(
+                width: 56, height: 56,
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: JpColors.gold, width: 2.5), color: Colors.white),
+                clipBehavior: Clip.antiAlias,
+                child: (u?.photoUrl ?? '').isNotEmpty
+                    ? Image.network(u!.photoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.person, color: DashTheme.textDark, size: 30))
+                    : const Icon(Icons.person, color: DashTheme.textDark, size: 30),
+              ),
+              if (u != null) Positioned(top: -10, left: -4, child: JpTierCrown(tier: u.tier, size: 22)),
+            ]),
+            const SizedBox(height: 3),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(color: JpColors.gold, borderRadius: BorderRadius.circular(10)),
+              child: Text(u == null ? 'Mode Tamu' : '${u.tier} Member', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+            ),
+          ]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(child: Text(u?.name ?? 'Tamu 2S Member', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
+                if (u?.isWaVerified == true) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.verified, color: Color(0xFF2D8CFF), size: 17)),
+              ]),
+              if (u != null) ...[
+                GestureDetector(
+                  onTap: () { Clipboard.setData(ClipboardData(text: u.referralCode)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ID Member disalin!'))); },
+                  child: Row(children: [
+                    Text('ID Member : ${u.referralCode}', style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.copy, size: 12, color: DashTheme.textMuted),
+                  ]),
+                ),
+                const SizedBox(height: 3),
+                GestureDetector(
+                  onTap: _openPointHistory,
+                  child: Row(children: [
+                    const Icon(Icons.stars_rounded, color: JpColors.gold, size: 19),
+                    const SizedBox(width: 4),
+                    Text('${u.points} Poin >', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+                  ]),
+                ),
+              ] else
+                GestureDetector(
+                  onTap: () => _openAuth(tab: 0),
+                  child: const Text('Login / Daftar untuk dapatkan +150 Poin >', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DashTheme.primary)),
+                ),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () => u == null ? _openAuth(tab: 0) : showMemberQrDialog(context, u),
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold, width: 1.5), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6)]),
+              child: Column(children: [
+                u != null
+                    ? QrImageView(data: '2SMEMBER|${u.phone}', version: QrVersions.auto, size: 42, padding: EdgeInsets.zero)
+                    : const Icon(Icons.qr_code_2, size: 40, color: DashTheme.textDark),
+                const Text('QR Profil', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+              ]),
+            ),
+          ),
+        ],
+      );
+
+  Widget _buildSearchBar() => Container(
+        height: 46,
+        padding: const EdgeInsets.only(left: 14, right: 4),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.97), borderRadius: BorderRadius.circular(24), border: Border.all(color: DashTheme.border, width: 1.3), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 3))]),
+        child: Row(children: [
+          const Icon(Icons.search, color: DashTheme.textMuted, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchC,
+              onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+              style: const TextStyle(fontSize: 13, color: DashTheme.textDark),
+              decoration: const InputDecoration(border: InputBorder.none, hintText: 'Cari menu, promo, layanan, atau produk...', hintStyle: TextStyle(color: DashTheme.textMuted, fontSize: 12.5)),
+            ),
+          ),
+          if (_searchQuery.isNotEmpty)
+            IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }),
+          Container(width: 38, height: 38, decoration: const BoxDecoration(color: Color(0xFF1E56A0), shape: BoxShape.circle), child: const Icon(Icons.search, color: Colors.white, size: 19)),
+        ]),
+      );
+
+  Widget _buildDanaPromoHeader(MemberUser? u, HomeHeaderConfig headerCfg) {
+    final canTap = headerCfg.actionType != 'none' && headerCfg.actionTarget.trim().isNotEmpty;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
+      child: Container(
+        decoration: BoxDecoration(
+          color: DashTheme.primarySoft,
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 10, offset: const Offset(0, 4))],
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Image.network(
+                headerCfg.imageUrl,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                errorBuilder: (_, __, ___) => Container(color: DashTheme.primarySoft),
+              ),
+            ),
+            // Gradient halus di atas supaya Head Profil tetap tajam dan jelas terbaca
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 118,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      const Color(0xFFFFF8EC).withValues(alpha: 0.92),
+                      const Color(0xFFFFF8EC).withValues(alpha: 0.72),
+                      const Color(0xFFFFF8EC).withValues(alpha: 0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeadProfileRow(u),
+                  GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: canTap ? () => _handleHeaderPromoTap(headerCfg) : null,
+                    child: SizedBox(
+                      height: headerCfg.spacerHeight.toDouble(),
+                      child: headerCfg.title.trim().isNotEmpty
+                          ? Align(
+                              alignment: Alignment.bottomRight,
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.62),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                child: Text(
+                                  headerCfg.title.trim(),
+                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                  _buildSearchBar(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildHomeScreen() {
     final ctrl = widget.ctrl;
     final u = ctrl.currentUser;
+    final headerCfg = ctrl.homeHeaderConfig;
+    final hasPromoHeader = headerCfg.hasActiveBanner;
     final eval = ctrl.getCurrentWeekEvaluation();
     final myServices = ctrl.isGuest ? <ServiceOrder>[] : ctrl.services.where((s) => s.customerPhone == u!.phone).toList();
     final filteredServices = _searchQuery.isEmpty
@@ -351,186 +539,115 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         : ctrl.products.where((p) => p.name.toLowerCase().contains(_searchQuery) || p.category.toLowerCase().contains(_searchQuery)).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: EdgeInsets.only(top: hasPromoHeader ? 0 : 12, bottom: 28),
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Column(children: [
-              Stack(clipBehavior: Clip.none, children: [
-                Container(
-                  width: 56, height: 56,
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: JpColors.gold, width: 2.5), color: Colors.white),
-                  clipBehavior: Clip.antiAlias,
-                  child: (u?.photoUrl ?? '').isNotEmpty
-                      ? Image.network(u!.photoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.person, color: DashTheme.textDark, size: 30))
-                      : const Icon(Icons.person, color: DashTheme.textDark, size: 30),
-                ),
-                if (u != null) Positioned(top: -10, left: -4, child: JpTierCrown(tier: u.tier, size: 22)),
-              ]),
-              const SizedBox(height: 3),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(color: JpColors.gold, borderRadius: BorderRadius.circular(10)),
-                child: Text(u == null ? 'Mode Tamu' : '${u.tier} Member', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-              ),
-            ]),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Flexible(child: Text(u?.name ?? 'Tamu 2S Member', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
-                  if (u?.isWaVerified == true) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.verified, color: Color(0xFF2D8CFF), size: 17)),
-                ]),
-                if (u != null) ...[
-                  GestureDetector(
-                    onTap: () { Clipboard.setData(ClipboardData(text: u.referralCode)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ID Member disalin!'))); },
-                    child: Row(children: [
-                      Text('ID Member : ${u.referralCode}', style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted, fontWeight: FontWeight.w600)),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.copy, size: 12, color: DashTheme.textMuted),
-                    ]),
-                  ),
-                  const SizedBox(height: 3),
-                  GestureDetector(
-                    onTap: _openPointHistory,
-                    child: Row(children: [
-                      const Icon(Icons.stars_rounded, color: JpColors.gold, size: 19),
-                      const SizedBox(width: 4),
-                      Text('${u.points} Poin >', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-                    ]),
-                  ),
-                ] else
-                  GestureDetector(
-                    onTap: () => _openAuth(tab: 0),
-                    child: const Text('Login / Daftar untuk dapatkan +150 Poin >', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DashTheme.primary)),
-                  ),
-              ]),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () => u == null ? _openAuth(tab: 0) : showMemberQrDialog(context, u),
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold, width: 1.5), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6)]),
-                child: Column(children: [
-                  u != null
-                      ? QrImageView(data: '2SMEMBER|${u.phone}', version: QrVersions.auto, size: 42, padding: EdgeInsets.zero)
-                      : const Icon(Icons.qr_code_2, size: 40, color: DashTheme.textDark),
-                  const Text('QR Profil', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
-                ]),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        Container(
-          height: 46,
-          padding: const EdgeInsets.only(left: 14, right: 4),
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.96), borderRadius: BorderRadius.circular(24), border: Border.all(color: DashTheme.border, width: 1.3), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
-          child: Row(children: [
-            const Icon(Icons.search, color: DashTheme.textMuted, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                controller: _searchC,
-                onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
-                style: const TextStyle(fontSize: 13, color: DashTheme.textDark),
-                decoration: const InputDecoration(border: InputBorder.none, hintText: 'Cari menu, promo, layanan, atau produk...', hintStyle: TextStyle(color: DashTheme.textMuted, fontSize: 12.5)),
-              ),
-            ),
-            if (_searchQuery.isNotEmpty)
-              IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }),
-            Container(width: 38, height: 38, decoration: const BoxDecoration(color: Color(0xFF1E56A0), shape: BoxShape.circle), child: const Icon(Icons.search, color: Colors.white, size: 19)),
-          ]),
-        ),
-        const SizedBox(height: 16),
-
-        if (_searchQuery.isEmpty) ...[
-          HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted, onNavigateInternal: _handleMenuTap),
-          const SizedBox(height: 16),
-          ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
-          const SizedBox(height: 12),
-
-          GestureDetector(
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: _cardDeco(color: const Color(0xFFFFFBF2), border: JpColors.gold, r: 16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42, height: 42,
-                    decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
-                    child: Icon(eval.alreadyCheckedInToday ? Icons.event_available : Icons.calendar_today, color: DashTheme.primary, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: DashTheme.textDark)),
-                      Text(
-                        ctrl.isGuest
-                            ? 'Login untuk klaim streak Senin–Minggu hingga +310 Poin!'
-                            : (eval.alreadyCheckedInToday ? 'Check-in hari ini selesai ✓ • Lihat kalender & misi' : 'Klaim +${eval.rewardIfCheckInNow} Poin hari ini sekarang!'),
-                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: eval.alreadyCheckedInToday ? const Color(0xFF1E8E3E) : DashTheme.primary),
-                      ),
-                    ]),
-                  ),
-                  const Icon(Icons.chevron_right, color: DashTheme.textDark),
-                ],
-              ),
+        if (hasPromoHeader)
+          _buildDanaPromoHeader(u, headerCfg)
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              children: [
+                _buildHeadProfileRow(u),
+                const SizedBox(height: 14),
+                _buildSearchBar(),
+              ],
             ),
           ),
-          const SizedBox(height: 16),
-        ],
+        const SizedBox(height: 16),
 
-        Text(ctrl.isGuest ? 'Gabung Member 2S' : (_searchQuery.isNotEmpty ? 'Hasil Servis (${filteredServices.length})' : 'Riwayat Service Terakhir'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
-        const SizedBox(height: 10),
-        if (ctrl.isGuest)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: DashTheme.primary, borderRadius: BorderRadius.circular(20)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Bonus +150 Poin Member Baru!', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              const Text('Login atau daftar untuk cek progres servis Before/After, e-Nota, garansi, & tukar poin.', style: TextStyle(color: Colors.white70, fontSize: 12.5)),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: DashTheme.primary), onPressed: () => _openAuth(tab: 0), child: const Text('Login', style: TextStyle(fontWeight: FontWeight.bold)))),
-                const SizedBox(width: 10),
-                Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)), onPressed: () => _openAuth(tab: 1), child: const Text('Daftar'))),
-              ]),
-            ]),
-          )
-        else if (filteredServices.isEmpty)
-          Container(padding: const EdgeInsets.all(16), decoration: _cardDeco(), child: const Text('Belum ada transaksi service.', style: TextStyle(color: DashTheme.textMuted)))
-        else ...[
-          ...filteredServices.map(_homeServiceRow),
-        ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_searchQuery.isEmpty) ...[
+                HomePromoCarousel(ctrl: ctrl, primaryColor: DashTheme.primary, textDark: DashTheme.textDark, textMuted: DashTheme.textMuted, onNavigateInternal: _handleMenuTap),
+                const SizedBox(height: 16),
+                ServiceMenuGrid5(primaryColor: DashTheme.primary, cardColor: DashTheme.card, borderColor: DashTheme.border, textDark: DashTheme.textDark, onSelectMenu: _handleMenuTap),
+                const SizedBox(height: 12),
 
-        if (recommendedProds.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          _sectionHeader('Rekomendasi Kamu', onSeeAll: () => setState(() { _selectedCategory = 'Semua'; _navIndex = 1; })),
-          const SizedBox(height: 10),
-          Row(children: recommendedProds.take(2).map((p) => Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(right: p == recommendedProds.first ? 6 : 0, left: p == recommendedProds.first ? 0 : 6),
-              child: GestureDetector(
-                onTap: () => ctrl.isGuest ? _promptLogin('membeli produk Store') : _showCheckoutDialog(p),
-                child: Container(
-                  padding: const EdgeInsets.all(10), decoration: _cardDeco(),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Container(height: 80, width: double.infinity, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12)), child: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(p.photoUrl, fit: BoxFit.cover)) : const Icon(Icons.shopping_bag, size: 34, color: DashTheme.primary)),
-                    const SizedBox(height: 8),
-                    Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: DashTheme.textDark)),
-                    Text(ctrl.formatRupiah(p.finalPrice), style: const TextStyle(fontSize: 12, color: DashTheme.primary, fontWeight: FontWeight.w700)),
-                  ]),
+                GestureDetector(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: _cardDeco(color: const Color(0xFFFFFBF2), border: JpColors.gold, r: 16),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 42, height: 42,
+                          decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
+                          child: Icon(eval.alreadyCheckedInToday ? Icons.event_available : Icons.calendar_today, color: DashTheme.primary, size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: DashTheme.textDark)),
+                            Text(
+                              ctrl.isGuest
+                                  ? 'Login untuk klaim streak Senin–Minggu hingga +310 Poin!'
+                                  : (eval.alreadyCheckedInToday ? 'Check-in hari ini selesai ✓ • Lihat kalender & misi' : 'Klaim +${eval.rewardIfCheckInNow} Poin hari ini sekarang!'),
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: eval.alreadyCheckedInToday ? const Color(0xFF1E8E3E) : DashTheme.primary),
+                            ),
+                          ]),
+                        ),
+                        const Icon(Icons.chevron_right, color: DashTheme.textDark),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          )).toList()),
-        ],
+                const SizedBox(height: 16),
+              ],
+
+              Text(ctrl.isGuest ? 'Gabung Member 2S' : (_searchQuery.isNotEmpty ? 'Hasil Servis (${filteredServices.length})' : 'Riwayat Service Terakhir'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+              const SizedBox(height: 10),
+              if (ctrl.isGuest)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: DashTheme.primary, borderRadius: BorderRadius.circular(20)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Bonus +150 Poin Member Baru!', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 4),
+                    const Text('Login atau daftar untuk cek progres servis Before/After, e-Nota, garansi, & tukar poin.', style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: DashTheme.primary), onPressed: () => _openAuth(tab: 0), child: const Text('Login', style: TextStyle(fontWeight: FontWeight.bold)))),
+                      const SizedBox(width: 10),
+                      Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)), onPressed: () => _openAuth(tab: 1), child: const Text('Daftar'))),
+                    ]),
+                  ]),
+                )
+              else if (filteredServices.isEmpty)
+                Container(padding: const EdgeInsets.all(16), decoration: _cardDeco(), child: const Text('Belum ada transaksi service.', style: TextStyle(color: DashTheme.textMuted)))
+              else ...[
+                ...filteredServices.map(_homeServiceRow),
+              ],
+
+              if (recommendedProds.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                _sectionHeader('Rekomendasi Kamu', onSeeAll: () => setState(() { _selectedCategory = 'Semua'; _navIndex = 1; })),
+                const SizedBox(height: 10),
+                Row(children: recommendedProds.take(2).map((p) => Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: p == recommendedProds.first ? 6 : 0, left: p == recommendedProds.first ? 0 : 6),
+                    child: GestureDetector(
+                      onTap: () => ctrl.isGuest ? _promptLogin('membeli produk Store') : _showCheckoutDialog(p),
+                      child: Container(
+                        padding: const EdgeInsets.all(10), decoration: _cardDeco(),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Container(height: 80, width: double.infinity, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(12)), child: p.photoUrl.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(p.photoUrl, fit: BoxFit.cover)) : const Icon(Icons.shopping_bag, size: 34, color: DashTheme.primary)),
+                          const SizedBox(height: 8),
+                          Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: DashTheme.textDark)),
+                          Text(ctrl.formatRupiah(p.finalPrice), style: const TextStyle(fontSize: 12, color: DashTheme.primary, fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                )).toList()),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }
