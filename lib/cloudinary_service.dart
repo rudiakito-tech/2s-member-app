@@ -57,6 +57,64 @@ class CloudinaryService {
     return _uploadBytes(bytes, file.name, folder: folder, isVideo: false);
   }
 
+  // UPLOAD FOTO HEADER PROMO BERANDA ALA DANA
+  // SYARAT KETAT: Landscape, Rasio 1.40 - 1.95 (3:2 / 16:10 / 16:9), Min 800x450, Maks 1920x1280, Maks 500 KB
+  static Future<CloudinaryUploadResult?> pickAndUploadHomeHeaderImage() async {
+    if (_isConfigMissing()) {
+      return CloudinaryUploadResult(error: 'Konfigurasi Cloudinary belum diisi.');
+    }
+    final XFile? file = await _picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      maxHeight: 1200,
+      imageQuality: 82,
+    );
+    if (file == null) return null;
+
+    final bytes = await file.readAsBytes();
+    final kb = (bytes.lengthInBytes / 1024).round();
+    if (bytes.lengthInBytes > 500 * 1024) {
+      return CloudinaryUploadResult(error: 'Ukuran file terlalu besar ($kb KB). Maksimal 500 KB agar Beranda tetap ringan & cepat dimuat.');
+    }
+
+    final ui.Image img = await decodeImageFromList(bytes);
+    final w = img.width;
+    final h = img.height;
+    img.dispose();
+
+    if (w <= h) {
+      return CloudinaryUploadResult(
+        error: 'Foto Header Beranda wajib Landscape/Mendatar (${w}x$h px ditolak). Gunakan gambar mendatar rasio 16:10 atau 16:9 (misal 1200x750 atau 1280x720 px).',
+      );
+    }
+    if (w < 800 || h < 450) {
+      return CloudinaryUploadResult(
+        error: 'Resolusi terlalu kecil (${w}x$h px). Minimal 800x450 px agar promo terlihat tajam dan tidak pecah.',
+      );
+    }
+    if (w > 1920 || h > 1280) {
+      return CloudinaryUploadResult(
+        error: 'Resolusi terlalu besar (${w}x$h px). Maksimal 1920x1280 px.',
+      );
+    }
+
+    final ratio = w / h;
+    if (ratio < 1.40 || ratio > 1.95) {
+      return CloudinaryUploadResult(
+        error: 'Rasio gambar (${ratio.toStringAsFixed(2)}:1 / ${w}x$h px) tidak sesuai area header! Wajib rasio 1.40–1.95 (sekitar 3:2, 16:10, atau 16:9, contoh 1200x750 atau 1280x720 px) agar tidak terpotong aneh.',
+      );
+    }
+
+    final res = await _uploadBytes(bytes, file.name, folder: '2s_member/home_header', isVideo: false);
+    if (res.url != null) {
+      return CloudinaryUploadResult(
+        url: res.url,
+        info: 'Lolos: ${w}x$h px (Rasio ${ratio.toStringAsFixed(2)}:1) • $kb KB',
+      );
+    }
+    return res;
+  }
+
   // UPLOAD FOTO SPLASH SCREEN (SYARAT KETAT: Portrait, 540x960 - 1080x1920, Maks 400 KB)
   static Future<CloudinaryUploadResult?> pickAndUploadSplashImage() async {
     if (_isConfigMissing()) {
