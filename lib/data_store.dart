@@ -197,7 +197,13 @@ class AppDataController extends ChangeNotifier {
     return '${w.day.toString().padLeft(2, '0')}/${w.month.toString().padLeft(2, '0')}/${w.year} • ${w.hour.toString().padLeft(2, '0')}:${w.minute.toString().padLeft(2, '0')}';
   }
 
-  String buildWaOtpMessage(String code) => '*Konfirmasi Akun 2S Member*\n\nPesan ini digunakan untuk mengonfirmasi kepemilikan nomor WhatsApp akun Anda. Setelah mengirim pesan ini, silakan buka kembali aplikasi *2S Member*.\n\nKode Verifikasi: *$code*';
+  String buildWaOtpMessage(String code) =>
+      '*Konfirmasi Akun 2S Member*\n\n'
+      'Pesan ini digunakan untuk mengonfirmasi kepemilikan nomor WhatsApp akun Anda. '
+      'Setelah mengirim pesan ini, silakan klik link di bawah untuk kembali ke aplikasi *2S Member*.\n\n'
+      'Kode Verifikasi: *$code*\n\n'
+      'Klik di sini untuk kembali ke aplikasi:\n'
+      'https://2s-member-app.vercel.app/api/open';
 
   List<MemberUser> searchCustomersRealtime(String rawQuery) {
     final q = rawQuery.trim().toLowerCase();
