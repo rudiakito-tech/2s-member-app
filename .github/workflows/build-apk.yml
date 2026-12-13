@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -282,6 +284,18 @@ jobs:
         with:
           name: 2S-Member-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish APK to GitHub Release (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk /tmp/2S-Member.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest /tmp/2S-Member.apk --clobber
+            gh release edit latest --notes "Build otomatis APK 2S Member terbaru (commit ${{ github.sha }})"
+          else
+            gh release create latest /tmp/2S-Member.apk --target "${{ github.sha }}" --title "2S Member APK Terbaru" --notes "Build otomatis APK 2S Member terbaru (commit ${{ github.sha }})"
+          fi
 
       - name: Upload Sliced PNG Preview
         uses: actions/upload-artifact@v4
