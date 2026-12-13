@@ -47,7 +47,7 @@ class _AffiliatePageState extends State<AffiliatePage> {
   }
 
   String get _refCode => widget.ctrl.currentUser?.referralCode ?? 'MASUK-DULU';
-  String get _refLink => 'https://2smember.id/r/$_refCode';
+  String get _refLink => 'https://2s-member-app.vercel.app/api/ref?code=$_refCode';
 
   void _requireLogin() {
     Navigator.push(context, MaterialPageRoute(builder: (_) => AuthPage(ctrl: widget.ctrl, initialTab: 0)));
