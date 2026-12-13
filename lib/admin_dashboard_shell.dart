@@ -10,6 +10,7 @@ import 'cloudinary_service.dart';
 import 'create_nota_page.dart';
 import 'data_store.dart';
 import 'dashboard_template.dart' show DashTheme;
+import 'home_header_admin_page.dart';
 import 'jp_theme_widgets.dart';
 import 'promo_page.dart';
 import 'qr_member_widgets.dart';
@@ -1048,6 +1049,18 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
       children: [
         const Text('Pengaturan & Pemasaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 14),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(Icons.panorama, color: JpColors.orange),
+            title: const Text('Kelola Header Promo Beranda (Ala DANA)', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(ctrl.homeHeaderConfig.hasActiveBanner
+                ? 'Aktif • Jarak ${ctrl.homeHeaderConfig.spacerHeight} px'
+                : 'Nonaktif • Upload banner promo landscape dengan validasi ukuran'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HomeHeaderAdminPage(ctrl: ctrl))),
+          ),
+        ),
         Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
