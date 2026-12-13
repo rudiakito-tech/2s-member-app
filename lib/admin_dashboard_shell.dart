@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'admin_affiliate_page.dart';
 import 'admin_branches_page.dart';
@@ -11,6 +13,7 @@ import 'dashboard_template.dart' show DashTheme;
 import 'jp_theme_widgets.dart';
 import 'promo_page.dart';
 import 'qr_member_widgets.dart';
+import 'service_detail_page.dart';
 import 'service_progress_page.dart';
 import 'splash_admin_page.dart';
 
@@ -19,7 +22,8 @@ Future<void> sendServiceNotaWa(AppDataController ctrl, ServiceOrder s) async {
   final phone = ctrl.normalizePhone(s.customerPhone);
   if (phone.length < 9) return;
   final claimLine = (!s.claimUsed && s.claimCode.isNotEmpty) ? '\nKode Klaim: ${s.claimCode}' : '';
-  final text = '*e-Nota 2S Service Handphone*\nNo. Nota: ${s.invoiceNo}\nTgl/Jam: ${ctrl.formatDateTime(s.createdAt)}\nPelanggan: ${s.customerName.isEmpty ? "-" : s.customerName}\nUnit: ${s.fullDeviceName}\nKerusakan: ${s.complaint}\nPerbaikan: ${s.replacedPart}\nStatus: ${s.status}\nGaransi: ${s.warrantyDays} Hr\nHarga: ${ctrl.formatRupiah(s.totalCost)}\nBayar: ${s.paymentStatus} (Masuk: ${ctrl.formatRupiah(s.paidAmount)}, Sisa: ${ctrl.formatRupiah(s.remainingPayment)})$claimLine';
+  final voucherLine = s.hasVoucher ? '\nVoucher: ${s.voucherCode} (-${ctrl.formatRupiah(s.voucherDiscount)})' : '';
+  final text = '*e-Nota 2S Service Handphone*\nNo. Nota: ${s.invoiceNo}\nTgl/Jam: ${ctrl.formatDateTime(s.createdAt)}\nPelanggan: ${s.customerName.isEmpty ? "-" : s.customerName}\nUnit: ${s.fullDeviceName}\nKerusakan: ${s.complaint}\nPerbaikan: ${s.replacedPart}\nStatus: ${s.status}\nGaransi: ${s.warrantyDays} Hr$voucherLine\nHarga: ${ctrl.formatRupiah(s.totalCost)}\nBayar: ${s.paymentStatus} (Masuk: ${ctrl.formatRupiah(s.paidAmount)}, Sisa: ${ctrl.formatRupiah(s.remainingPayment)})$claimLine';
   await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'), mode: LaunchMode.externalApplication);
 }
 
@@ -58,6 +62,7 @@ class AdminDashboardShell extends StatefulWidget {
 class _AdminDashboardShellState extends State<AdminDashboardShell> {
   int _tab = 0;
   String _searchQuery = '';
+  String _serviceFilter = 'ALL'; // ALL | PROCESS | DONE | UNPAID | VOUCHER
   final _searchC = TextEditingController();
 
   String _ledgerFilterMode = 'today';
@@ -135,7 +140,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                   heroTag: 'admin_scan_qr_fab',
                   backgroundColor: JpColors.navy,
                   foregroundColor: Colors.white,
-                  tooltip: 'Scan QR Pelanggan / Nota',
+                  tooltip: 'Scan QR Pelanggan / Nota / Voucher',
                   onPressed: _scanAndOpenNota,
                   child: const Icon(Icons.qr_code_scanner),
                 ),
@@ -797,9 +802,35 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
   Widget _buildServiceManagementTab() {
     final ctrl = widget.ctrl;
     final allSrv = ctrl.services;
+
+    final filteredByChip = allSrv.where((s) {
+      if (_serviceFilter == 'PROCESS') {
+        return s.status != 'Selesai' && s.status != 'Diambil' && s.status != 'Dibatalkan';
+      }
+      if (_serviceFilter == 'DONE') {
+        return s.status == 'Selesai' || s.status == 'Diambil';
+      }
+      if (_serviceFilter == 'UNPAID') {
+        return s.paymentStatus != 'Lunas' && s.status != 'Dibatalkan';
+      }
+      if (_serviceFilter == 'VOUCHER') {
+        return s.hasVoucher;
+      }
+      return true;
+    }).toList();
+
     final filtered = _searchQuery.isEmpty
-        ? allSrv
-        : allSrv.where((s) => s.id.toLowerCase().contains(_searchQuery) || s.invoiceNo.toLowerCase().contains(_searchQuery) || s.fullDeviceName.toLowerCase().contains(_searchQuery) || s.customerName.toLowerCase().contains(_searchQuery) || s.customerPhone.toLowerCase().contains(_searchQuery)).toList();
+        ? filteredByChip
+        : filteredByChip.where((s) =>
+            s.id.toLowerCase().contains(_searchQuery) ||
+            s.invoiceNo.toLowerCase().contains(_searchQuery) ||
+            s.fullDeviceName.toLowerCase().contains(_searchQuery) ||
+            s.customerName.toLowerCase().contains(_searchQuery) ||
+            s.customerPhone.toLowerCase().contains(_searchQuery) ||
+            s.voucherCode.toLowerCase().contains(_searchQuery) ||
+            s.voucherTitle.toLowerCase().contains(_searchQuery)).toList();
+
+    final voucherCount = allSrv.where((s) => s.hasVoucher).length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
@@ -814,9 +845,26 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
             decoration: InputDecoration(
               border: InputBorder.none,
               icon: const Icon(Icons.search, color: JpColors.orange, size: 20),
-              hintText: 'Cari no. service, nota, nama, atau HP...',
+              hintText: 'Cari nota, HP, nama, atau kode voucher...',
               suffixIcon: _searchQuery.isNotEmpty ? IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }) : null,
             ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _filterChip('Semua (${allSrv.length})', _serviceFilter == 'ALL', () => setState(() => _serviceFilter = 'ALL')),
+              const SizedBox(width: 6),
+              _filterChip('Proses', _serviceFilter == 'PROCESS', () => setState(() => _serviceFilter = 'PROCESS')),
+              const SizedBox(width: 6),
+              _filterChip('Selesai', _serviceFilter == 'DONE', () => setState(() => _serviceFilter = 'DONE')),
+              const SizedBox(width: 6),
+              _filterChip('Belum Lunas', _serviceFilter == 'UNPAID', () => setState(() => _serviceFilter = 'UNPAID')),
+              const SizedBox(width: 6),
+              _filterChip('Pakai Voucher ($voucherCount)', _serviceFilter == 'VOUCHER', () => setState(() => _serviceFilter = 'VOUCHER')),
+            ],
           ),
         ),
         const SizedBox(height: 12),
@@ -851,7 +899,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         Text('Antrean Servis (${filtered.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JpColors.navy)),
         const SizedBox(height: 8),
         if (filtered.isEmpty)
-          const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Belum ada data servis.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted))))
+          const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('Belum ada data servis yang cocok.', textAlign: TextAlign.center, style: TextStyle(color: JpColors.navyMuted))))
         else
           ...filtered.map((s) => Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -864,13 +912,26 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('${s.invoiceNo} (${s.id})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: JpColors.navy)),
+                          Expanded(child: Text('${s.invoiceNo} (${s.id})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: JpColors.navy))),
                           Chip(label: Text(s.status, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)), backgroundColor: s.status == 'Selesai' || s.status == 'Diambil' ? Colors.green.withValues(alpha: 0.15) : Colors.orange.withValues(alpha: 0.15)),
                         ],
                       ),
                       Text('Pelanggan: ${s.customerName.isEmpty ? "-" : s.customerName} • ${s.customerPhone}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF1E56A0))),
                       Text('Unit: ${s.fullDeviceName} • Keluhan: ${s.complaint}', style: const TextStyle(fontSize: 12, color: Colors.black87)),
                       Text('Biaya: ${ctrl.formatRupiah(s.totalCost)} • Bayar: ${s.paymentStatus} (${ctrl.formatRupiah(s.paidAmount)}) • ${s.paymentMethod}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      if (s.hasVoucher)
+                        Container(
+                          margin: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: (s.voucherKind == 'event' ? const Color(0xFF0F766E) : const Color(0xFF7B1FA2)).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '🎟️ ${s.voucherKind == "event" ? "Event" : "Voucher"}: ${s.voucherCode} (-${ctrl.formatRupiah(s.voucherDiscount)})',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: s.voucherKind == 'event' ? const Color(0xFF0F766E) : const Color(0xFF7B1FA2)),
+                          ),
+                        ),
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -879,10 +940,15 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
                               style: FilledButton.styleFrom(backgroundColor: JpColors.navy, padding: EdgeInsets.zero),
                               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceProgressPage(ctrl: ctrl, order: s, isAdmin: true))),
                               icon: const Icon(Icons.tune, size: 16),
-                              label: const Text('Update Progres & Sparepart', style: TextStyle(fontSize: 12)),
+                              label: const Text('Update & Voucher', style: TextStyle(fontSize: 12)),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Lihat Detail Service',
+                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceDetailPage(ctrl: ctrl, order: s))),
+                            icon: const Icon(Icons.visibility_outlined, color: JpColors.orange),
+                          ),
                           if (!s.customerPhone.startsWith('TEMP-'))
                             IconButton(tooltip: 'Kirim e-Nota WA', onPressed: () => sendServiceNotaWa(ctrl, s), icon: const Icon(Icons.chat, color: Colors.green)),
                         ],
@@ -976,6 +1042,7 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
 
   Widget _buildSettingsTab() {
     final ctrl = widget.ctrl;
+    final activeEventCount = ctrl.eventVouchers.where((e) => e.isCurrentlyValid).length;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -1030,6 +1097,16 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
         Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
+            leading: const Icon(Icons.local_activity, color: Color(0xFF0F766E)),
+            title: const Text('Kelola Kode Voucher Diskon Event', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${ctrl.eventVouchers.length} kode promo event ($activeEventCount aktif) • Langsung input/scan'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _showEventVouchersManager,
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
             leading: const Icon(Icons.confirmation_number, color: Colors.purple),
             title: const Text('Buat Voucher Diskon / Tukar Poin Baru', style: TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('${ctrl.vouchers.length} voucher aktif di katalog Store'),
@@ -1048,6 +1125,258 @@ class _AdminDashboardShellState extends State<AdminDashboardShell> {
           ),
         ),
       ],
+    );
+  }
+
+  void _showEventVouchersManager() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => ListenableBuilder(
+        listenable: widget.ctrl,
+        builder: (ctx, _) {
+          final list = widget.ctrl.eventVouchers;
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.78,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)))),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Voucher Diskon Event', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: JpColors.navy)),
+                              Text('Kode langsung tanpa harus ada di akun member', style: TextStyle(fontSize: 11.5, color: JpColors.navyMuted)),
+                            ],
+                          ),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F766E)),
+                          onPressed: () => _showUpsertEventVoucherDialog(),
+                          icon: const Icon(Icons.add, size: 16),
+                          label: const Text('Buat Kode', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: list.isEmpty
+                          ? const Center(child: Text('Belum ada kode voucher event. Tap "Buat Kode" di atas.', style: TextStyle(color: JpColors.navyMuted)))
+                          : ListView.builder(
+                              itemCount: list.length,
+                              itemBuilder: (_, i) {
+                                final ev = list[i];
+                                final quotaText = ev.quota < 0 ? 'Kuota ∞ (Dipakai ${ev.usedCount}x)' : 'Terpakai ${ev.usedCount}/${ev.quota}';
+                                final expText = ev.expiresAt != null ? 's/d ${_formatDateShort(ev.expiresAt!)}' : 'Tanpa kadaluarsa';
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: ev.isCurrentlyValid ? const Color(0xFF0F766E).withValues(alpha: 0.45) : Colors.grey.shade300)),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                              decoration: BoxDecoration(color: const Color(0xFF0F766E).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                                              child: Text(ev.code, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Color(0xFF0F766E), letterSpacing: 0.6)),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(child: Text(ev.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5))),
+                                            Switch(
+                                              value: ev.isActive,
+                                              onChanged: (_) async {
+                                                final err = await widget.ctrl.toggleEventVoucherAdmin(ev);
+                                                if (err != null && mounted) {
+                                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                                                }
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                        Text('Potongan ${widget.ctrl.formatRupiah(ev.discountAmount)} • Min. ${widget.ctrl.formatRupiah(ev.minSpend)} • ${ev.applicableTo}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JpColors.orange)),
+                                        Text('$quotaText • Maks ${ev.maxPerUser < 0 ? "∞" : "${ev.maxPerUser}x"}/akun • $expText', style: const TextStyle(fontSize: 11, color: JpColors.navyMuted)),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          children: [
+                                            TextButton.icon(
+                                              onPressed: () {
+                                                Clipboard.setData(ClipboardData(text: ev.code));
+                                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Kode "${ev.code}" disalin!')));
+                                              },
+                                              icon: const Icon(Icons.copy, size: 15),
+                                              label: const Text('Salin', style: TextStyle(fontSize: 11.5)),
+                                            ),
+                                            TextButton.icon(
+                                              onPressed: () => _showEventQrDialog(ev),
+                                              icon: const Icon(Icons.qr_code_2, size: 16),
+                                              label: const Text('QR Event', style: TextStyle(fontSize: 11.5)),
+                                            ),
+                                            TextButton.icon(
+                                              onPressed: () => _showUpsertEventVoucherDialog(existing: ev),
+                                              icon: const Icon(Icons.edit, size: 15),
+                                              label: const Text('Edit', style: TextStyle(fontSize: 11.5)),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showEventQrDialog(EventVoucher ev) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('QR Promo: ${ev.code}', textAlign: TextAlign.center),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            QrImageView(
+              data: '2SEVENT|${ev.code}',
+              version: QrVersions.auto,
+              size: 190,
+              backgroundColor: Colors.white,
+            ),
+            const SizedBox(height: 8),
+            Text(ev.title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text('Diskon ${widget.ctrl.formatRupiah(ev.discountAmount)} • Min. ${widget.ctrl.formatRupiah(ev.minSpend)}', style: const TextStyle(fontSize: 12, color: JpColors.navyMuted)),
+          ],
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup'))],
+      ),
+    );
+  }
+
+  void _showUpsertEventVoucherDialog({EventVoucher? existing}) {
+    final titleC = TextEditingController(text: existing?.title ?? 'Promo Servis Spesial');
+    final codeC = TextEditingController(text: existing?.code ?? '');
+    final discC = TextEditingController(text: (existing?.discountAmount ?? 25000).toString());
+    final minC = TextEditingController(text: (existing?.minSpend ?? 80000).toString());
+    final quotaC = TextEditingController(text: (existing?.quota ?? 100).toString());
+    final maxUserC = TextEditingController(text: (existing?.maxPerUser ?? 1).toString());
+    final validDaysC = TextEditingController(text: existing == null ? '30' : '0');
+    final termsC = TextEditingController(text: existing?.terms ?? 'Berlaku selama periode event.');
+    String applicableTo = existing?.applicableTo ?? 'Servis';
+    bool memberOnly = existing?.memberOnly ?? false;
+    bool saving = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(existing == null ? 'Buat Voucher Diskon Event' : 'Edit Voucher Event'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: titleC, decoration: const InputDecoration(labelText: 'Nama Event / Promo', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(controller: codeC, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Kode Promo (misal: PROMO2S)', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: discC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Potongan (Rp)', border: OutlineInputBorder()))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: minC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min. Transaksi', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: quotaC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Kuota Total (-1=∞)', border: OutlineInputBorder()))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: maxUserC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Maks/Pelanggan', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: validDaysC,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: existing == null ? 'Masa Berlaku (Hari)' : 'Perpanjang Hari (0 = Tetap)',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: ['Semua', 'Servis', 'Store'].contains(applicableTo) ? applicableTo : 'Servis',
+                  decoration: const InputDecoration(labelText: 'Berlaku Untuk', border: OutlineInputBorder()),
+                  items: ['Servis', 'Semua', 'Store'].map((a) => DropdownMenuItem(value: a, child: Text(a))).toList(),
+                  onChanged: (v) => setDlg(() => applicableTo = v ?? 'Servis'),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Khusus Pelanggan Bernomor HP (Tolak TEMP)', style: TextStyle(fontSize: 12)),
+                  value: memberOnly,
+                  onChanged: (v) => setDlg(() => memberOnly = v),
+                ),
+                TextField(controller: termsC, maxLines: 2, decoration: const InputDecoration(labelText: 'Ketentuan', border: OutlineInputBorder())),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F766E)),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (codeC.text.trim().isEmpty) return;
+                      setDlg(() => saving = true);
+                      final days = int.tryParse(validDaysC.text.trim()) ?? 0;
+                      final payload = <String, dynamic>{
+                        if (existing != null) 'id': existing.id,
+                        'title': titleC.text.trim(),
+                        'code': codeC.text.trim().toUpperCase(),
+                        'discountAmount': int.tryParse(discC.text.trim()) ?? 0,
+                        'minSpend': int.tryParse(minC.text.trim()) ?? 0,
+                        'quota': int.tryParse(quotaC.text.trim()) ?? -1,
+                        'maxPerUser': int.tryParse(maxUserC.text.trim()) ?? 1,
+                        'applicableTo': applicableTo,
+                        'memberOnly': memberOnly,
+                        'terms': termsC.text.trim(),
+                        'isActive': existing?.isActive ?? true,
+                        if (days > 0) 'validDays': days else if (existing?.expiresAt != null) 'expiresAtMs': existing!.expiresAt!.millisecondsSinceEpoch,
+                      };
+                      final err = await widget.ctrl.upsertEventVoucherAdmin(payload);
+                      if (ctx.mounted) setDlg(() => saving = false);
+                      if (err != null) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red));
+                        return;
+                      }
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kode voucher event berhasil disimpan!'), backgroundColor: Colors.green));
+                    },
+              child: Text(saving ? 'Menyimpan...' : 'Simpan'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
