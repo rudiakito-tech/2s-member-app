@@ -22,6 +22,7 @@ class AppDataController extends ChangeNotifier {
 
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   SplashConfig splashConfig = const SplashConfig();
+  HomeHeaderConfig homeHeaderConfig = const HomeHeaderConfig();
   CheckInConfig checkInConfig = const CheckInConfig();
   MemberUser? currentUser;
   bool isInitialized = false;
@@ -34,7 +35,7 @@ class AppDataController extends ChangeNotifier {
   bool _hasVerifiedReferralFriend = false;
   final Set<String> _completedLocalEventIds = {};
 
-  StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub, _userDocSub, _checkInCfgSub;
+  StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub, _homeHeaderSub, _userDocSub, _checkInCfgSub;
   StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub, _withdrawSub, _myVouchersSub;
 
   List<PromoBannerItem> promos = [];
@@ -254,12 +255,17 @@ class AppDataController extends ChangeNotifier {
       final cachedSplash = prefs.getString('2s_splash_config');
       if (cachedSplash != null && cachedSplash.isNotEmpty) {
         splashConfig = SplashConfig.fromMap(jsonDecode(cachedSplash) as Map<String, dynamic>);
-        notifyListeners();
       }
+      final cachedHeader = prefs.getString('2s_home_header_config');
+      if (cachedHeader != null && cachedHeader.isNotEmpty) {
+        homeHeaderConfig = HomeHeaderConfig.fromMap(jsonDecode(cachedHeader) as Map<String, dynamic>);
+      }
+      notifyListeners();
       _sessionToken = prefs.getString('2s_session_token');
       _sharedAppTodayKey = prefs.getString('2s_shared_app_date') ?? '';
       await syncServerTime();
       _listenSplashConfig();
+      _listenHomeHeaderConfig();
       _listenCheckInConfig();
       _listenMissionConfigs();
       _listenBranches();
@@ -474,6 +480,19 @@ class AppDataController extends ChangeNotifier {
     });
   }
 
+  void _listenHomeHeaderConfig() {
+    _homeHeaderSub?.cancel();
+    _homeHeaderSub = _db.collection('app_settings').doc('home_header_promo').snapshots().listen((snap) async {
+      final d = snap.data();
+      if (d != null) {
+        homeHeaderConfig = HomeHeaderConfig.fromMap(d);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('2s_home_header_config', jsonEncode(homeHeaderConfig.toMap()));
+        notifyListeners();
+      }
+    });
+  }
+
   void _listenCheckInConfig() {
     _checkInCfgSub?.cancel();
     _checkInCfgSub = _db.collection('checkInConfigs').doc('default').snapshots().listen((snap) {
@@ -514,6 +533,14 @@ class AppDataController extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('2s_splash_config', jsonEncode(cfg.toMap()));
     await _db.collection('app_settings').doc('splash').set({...cfg.toMap(), 'updatedAt': FieldValue.serverTimestamp()});
+    notifyListeners();
+  }
+
+  Future<void> updateHomeHeaderConfig(HomeHeaderConfig cfg) async {
+    homeHeaderConfig = cfg;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('2s_home_header_config', jsonEncode(cfg.toMap()));
+    await _db.collection('app_settings').doc('home_header_promo').set({...cfg.toMap(), 'updatedAt': FieldValue.serverTimestamp()});
     notifyListeners();
   }
 
@@ -1637,7 +1664,7 @@ class AppDataController extends ChangeNotifier {
 
   @override
   void dispose() {
-    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub]) {
+    for (final sub in [_otpSub, _splashSub, _homeHeaderSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub]) {
       sub?.cancel();
     }
     super.dispose();
