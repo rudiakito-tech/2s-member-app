@@ -35,13 +35,14 @@ class AppDataController extends ChangeNotifier {
   final Set<String> _completedLocalEventIds = {};
 
   StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub, _userDocSub, _checkInCfgSub;
-  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub, _withdrawSub, _myVouchersSub;
+  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub, _withdrawSub, _myVouchersSub;
 
   List<PromoBannerItem> promos = [];
   List<BranchItem> branches = [];
   List<ServiceOrder> services = [];
   List<StoreProduct> products = [];
   List<VoucherItem> vouchers = [];
+  List<EventVoucher> eventVouchers = [];
   List<UserVoucher> myUserVouchers = [];
   List<StoreOrder> storeOrders = [];
   List<PointHistory> pointHistories = [];
@@ -624,6 +625,33 @@ class AppDataController extends ChangeNotifier {
       }).toList();
       notifyListeners();
     });
+
+    _eventVouchSub?.cancel();
+    _eventVouchSub = _db.collection('event_vouchers').snapshots().listen((snap) {
+      eventVouchers = snap.docs.map((doc) {
+        final d = doc.data();
+        return EventVoucher(
+          id: doc.id,
+          code: (d['code'] ?? '').toString().toUpperCase(),
+          title: (d['title'] ?? 'Voucher Event').toString(),
+          description: (d['description'] ?? '').toString(),
+          terms: (d['terms'] ?? '').toString(),
+          applicableTo: (d['applicableTo'] ?? 'Servis').toString(),
+          discountAmount: ((d['discountAmount'] ?? 0) as num).toInt(),
+          minSpend: ((d['minSpend'] ?? 0) as num).toInt(),
+          quota: ((d['quota'] ?? -1) as num).toInt(),
+          usedCount: ((d['usedCount'] ?? 0) as num).toInt(),
+          maxPerUser: ((d['maxPerUser'] ?? 1) as num).toInt(),
+          memberOnly: d['memberOnly'] ?? false,
+          isActive: d['isActive'] ?? true,
+          startAt: (d['startAt'] as Timestamp?)?.toDate(),
+          expiresAt: (d['expiresAt'] as Timestamp?)?.toDate(),
+          createdAt: (d['createdAt'] as Timestamp?)?.toDate(),
+        );
+      }).toList()
+        ..sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+      notifyListeners();
+    });
   }
 
   void _listenAllCustomers() {
@@ -1055,8 +1083,8 @@ class AppDataController extends ChangeNotifier {
     });
   }
 
-  Future<String?> redeemStoreVoucher(VoucherItem v) async {
-    if (currentUser == null) return 'Silakan login terlebih dahulu.';
+  Future<Map<String, dynamic>> _postVouchersApi(Map<String, dynamic> payload) async {
+    if (currentUser == null) return {'ok': false, 'error': 'Silakan login terlebih dahulu.'};
     final fbToken = await _tryFbToken();
     final uri = Uri.parse('${AppConfig.backendBaseUrl}/api/vouchers');
     try {
@@ -1067,44 +1095,121 @@ class AppDataController extends ChangeNotifier {
           if (_sessionToken != null) 'Authorization': 'Bearer $_sessionToken',
         },
         body: jsonEncode({
-          'action': 'redeem_store_voucher',
-          'voucherId': v.id,
+          ...payload,
           if (fbToken != null) 'firebaseIdToken': fbToken,
         }),
       ).timeout(const Duration(seconds: 15));
-      final res = jsonDecode(resp.body);
-      if (res['ok'] == true) return null;
-      return res['error']?.toString() ?? 'Gagal menukarkan voucher.';
+      return Map<String, dynamic>.from(jsonDecode(resp.body) as Map);
     } catch (e) {
-      return 'Gagal terhubung ke server: $e';
+      return {'ok': false, 'error': 'Gagal terhubung ke server: $e'};
     }
   }
 
-  Future<String?> useUserVoucher(UserVoucher uv, {String usedRef = '', String targetType = ''}) async {
-    if (currentUser == null) return 'Silakan login terlebih dahulu.';
-    final fbToken = await _tryFbToken();
-    final uri = Uri.parse('${AppConfig.backendBaseUrl}/api/vouchers');
-    try {
-      final resp = await http.post(
-        uri,
-        headers: {
-          'Content-Type': 'application/json',
-          if (_sessionToken != null) 'Authorization': 'Bearer $_sessionToken',
-        },
-        body: jsonEncode({
-          'action': 'use_user_voucher',
-          'userVoucherId': uv.id,
-          'usedRef': usedRef,
-          'targetType': targetType,
-          if (fbToken != null) 'firebaseIdToken': fbToken,
-        }),
-      ).timeout(const Duration(seconds: 15));
-      final res = jsonDecode(resp.body);
-      if (res['ok'] == true) return null;
-      return res['error']?.toString() ?? 'Gagal menggunakan voucher.';
-    } catch (e) {
-      return 'Gagal terhubung ke server: $e';
+  Future<String?> redeemStoreVoucher(VoucherItem v) async {
+    final res = await _postVouchersApi({'action': 'redeem_store_voucher', 'voucherId': v.id});
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal menukarkan voucher.');
+  }
+
+  Future<String?> useUserVoucher(UserVoucher uv, {String usedRef = '', String targetType = '', String? targetPhone, int? subtotal}) async {
+    final res = await _postVouchersApi({
+      'action': 'use_user_voucher',
+      'userVoucherId': uv.id,
+      'usedRef': usedRef,
+      'targetType': targetType,
+      if (targetPhone != null && targetPhone.isNotEmpty) 'targetPhone': targetPhone,
+      if (subtotal != null) 'subtotal': subtotal,
+    });
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal menggunakan voucher.');
+  }
+
+  Future<({AppliedServiceVoucher? voucher, String? ownerPhoneFromQr, String? error})> validateVoucherCode({
+    required String rawInput,
+    required String targetPhone,
+    String targetType = 'Servis',
+    int? subtotal,
+  }) async {
+    final cleanInput = rawInput.trim();
+    if (cleanInput.isEmpty) {
+      return (voucher: null, ownerPhoneFromQr: null, error: 'Kode atau QR voucher kosong.');
     }
+
+    final res = await _postVouchersApi({
+      'action': 'validate_voucher',
+      'rawInput': cleanInput,
+      'targetPhone': targetPhone,
+      'targetType': targetType,
+      if (subtotal != null) 'subtotal': subtotal,
+    });
+
+    if (res['ok'] != true) {
+      return (voucher: null, ownerPhoneFromQr: null, error: res['error']?.toString() ?? 'Voucher tidak valid.');
+    }
+
+    final vMap = Map<String, dynamic>.from((res['voucher'] as Map?) ?? {});
+    final kind = (res['voucherKind'] ?? 'user').toString();
+    final owner = (res['ownerPhone'] ?? '').toString();
+
+    return (
+      voucher: AppliedServiceVoucher(
+        id: (vMap['id'] ?? '').toString(),
+        kind: kind,
+        code: (vMap['code'] ?? '').toString(),
+        title: (vMap['title'] ?? 'Voucher Diskon').toString(),
+        applicableTo: (vMap['applicableTo'] ?? 'Semua').toString(),
+        discountAmount: ((vMap['discountAmount'] ?? 0) as num).toInt(),
+        minSpend: ((vMap['minSpend'] ?? 0) as num).toInt(),
+        ownerPhone: owner,
+      ),
+      ownerPhoneFromQr: owner.isNotEmpty ? owner : null,
+      error: null,
+    );
+  }
+
+  Future<String?> useAppliedServiceVoucher(
+    AppliedServiceVoucher av, {
+    required String usedRef,
+    required String targetPhone,
+    int? subtotal,
+  }) async {
+    if (av.isUserVoucher) {
+      final res = await _postVouchersApi({
+        'action': 'use_user_voucher',
+        'userVoucherId': av.id,
+        'targetPhone': targetPhone,
+        'usedRef': usedRef,
+        'targetType': 'Servis',
+        if (subtotal != null) 'subtotal': subtotal,
+      });
+      return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal memproses voucher member.');
+    } else {
+      final res = await _postVouchersApi({
+        'action': 'use_event_voucher',
+        'eventVoucherId': av.id,
+        'code': av.code,
+        'targetPhone': targetPhone,
+        'usedRef': usedRef,
+        'targetType': 'Servis',
+        if (subtotal != null) 'subtotal': subtotal,
+      });
+      return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal memproses voucher event.');
+    }
+  }
+
+  Future<String?> upsertEventVoucherAdmin(Map<String, dynamic> eventVoucherMap) async {
+    final res = await _postVouchersApi({
+      'action': 'admin_upsert_event_voucher',
+      'eventVoucher': eventVoucherMap,
+    });
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal menyimpan voucher event.');
+  }
+
+  Future<String?> toggleEventVoucherAdmin(EventVoucher ev) async {
+    final res = await _postVouchersApi({
+      'action': 'admin_toggle_event_voucher',
+      'id': ev.id,
+      'isActive': !ev.isActive,
+    });
+    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal mengubah status voucher event.');
   }
 
   Future<void> updateProfilePhoto(String url) async {
@@ -1167,6 +1272,10 @@ class AppDataController extends ChangeNotifier {
           sparepartCost: (d['sparepartCost'] ?? 0) as int, sparepartSource: d['sparepartSource'] ?? 'Kas Toko', sparepartNote: d['sparepartNote'] ?? '', techNote: d['techNote'] ?? '',
           branchName: d['branchName'] ?? '2S Service Pusat', branchAddress: d['branchAddress'] ?? 'Jl. Contoh Alamat Toko No. 12', technician: d['technician'] ?? '',
           paymentMethod: d['paymentMethod'] ?? '-', laborCost: (d['laborCost'] ?? 0) as int, customerPartsCost: (d['customerPartsCost'] ?? 0) as int, discount: (d['discount'] ?? 0) as int,
+          voucherCode: (d['voucherCode'] ?? '').toString(),
+          voucherTitle: (d['voucherTitle'] ?? '').toString(),
+          voucherKind: (d['voucherKind'] ?? '').toString(),
+          voucherDiscount: ((d['voucherDiscount'] ?? 0) as num).toInt(),
           isCostConfirmed: d['isCostConfirmed'] ?? true, estimatedCompletionAt: (d['estimatedCompletionAt'] as Timestamp?)?.toDate(), completedAt: (d['completedAt'] as Timestamp?)?.toDate(),
           warrantyItems: wItems, statusHistory: hItems, status: normalizeStage((d['status'] ?? 'Diterima').toString()), totalCost: (d['totalCost'] ?? 0) as int,
           createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(), warrantyDays: (d['warrantyDays'] ?? 30) as int,
@@ -1342,6 +1451,7 @@ class AppDataController extends ChangeNotifier {
     String paymentStatus = 'Belum Bayar', int paidAmount = 0, String beforePhotoUrl = '', String afterPhotoUrl = '',
     String branchName = '2S Service Pusat', String branchAddress = 'Jl. Contoh Alamat Toko No. 12',
     String technician = '', int laborCost = 0, int customerPartsCost = 0, int discount = 0,
+    String voucherCode = '', String voucherTitle = '', String voucherKind = '', int voucherDiscount = 0,
     bool isCostConfirmed = true, String paymentMethod = 'Cash / Tunai', DateTime? estimatedCompletionAt,
     List<WarrantyPartItem> warrantyItems = const [],
   }) async {
@@ -1371,7 +1481,12 @@ class AppDataController extends ChangeNotifier {
       'complaint': complaint.trim(), 'replacedPart': repairAction.trim(), 'beforePhotoUrl': beforePhotoUrl, 'photoUrl': beforePhotoUrl, 'afterPhotoUrl': afterPhotoUrl,
       'claimCode': claimCode, 'claimUsed': false, 'paymentStatus': paymentStatus, 'paidAmount': finalPaid, 'sparepartCost': 0, 'sparepartSource': 'Kas Toko', 'sparepartNote': '', 'techNote': '',
       'branchName': branchName, 'branchAddress': branchAddress, 'technician': technician.trim(), 'paymentMethod': paymentMethod, 'laborCost': laborCost, 'customerPartsCost': customerPartsCost,
-      'discount': discount, 'isCostConfirmed': isCostConfirmed, 'estimatedCompletionAt': estimatedCompletionAt != null ? Timestamp.fromDate(estimatedCompletionAt) : null, 'completedAt': null,
+      'discount': discount,
+      'voucherCode': voucherCode.trim().toUpperCase(),
+      'voucherTitle': voucherTitle.trim(),
+      'voucherKind': voucherKind.trim(),
+      'voucherDiscount': voucherDiscount,
+      'isCostConfirmed': isCostConfirmed, 'estimatedCompletionAt': estimatedCompletionAt != null ? Timestamp.fromDate(estimatedCompletionAt) : null, 'completedAt': null,
       'warrantyItems': wSerialized, 'statusHistory': initialHistory, 'status': 'Diterima', 'totalCost': cost, 'warrantyDays': warrantyDays, 'warrantyClaimed': false, 'pointsAwarded': false, 'createdAt': Timestamp.fromDate(now),
     });
 
@@ -1383,7 +1498,9 @@ class AppDataController extends ChangeNotifier {
       id: serviceId, invoiceNo: inv, customerPhone: phone, customerName: finalName, brand: brand.trim(), deviceType: deviceType.trim(), deviceName: fullDevice.isEmpty ? 'Handphone' : fullDevice,
       complaint: complaint.trim(), replacedPart: repairAction.trim(), beforePhotoUrl: beforePhotoUrl, afterPhotoUrl: afterPhotoUrl, claimCode: claimCode,
       paymentStatus: paymentStatus, paidAmount: finalPaid, branchName: branchName, branchAddress: branchAddress, technician: technician.trim(), paymentMethod: paymentMethod,
-      laborCost: laborCost, customerPartsCost: customerPartsCost, discount: discount, isCostConfirmed: isCostConfirmed, estimatedCompletionAt: estimatedCompletionAt,
+      laborCost: laborCost, customerPartsCost: customerPartsCost, discount: discount,
+      voucherCode: voucherCode.trim().toUpperCase(), voucherTitle: voucherTitle.trim(), voucherKind: voucherKind.trim(), voucherDiscount: voucherDiscount,
+      isCostConfirmed: isCostConfirmed, estimatedCompletionAt: estimatedCompletionAt,
       warrantyItems: warrantyItems, statusHistory: [ServiceStatusStep(title: 'Service Diterima', timestamp: now, note: 'Unit diterima di $branchName', isDone: true, isActive: true)],
       status: 'Diterima', totalCost: cost, createdAt: now, warrantyDays: warrantyDays,
     );
@@ -1394,8 +1511,9 @@ class AppDataController extends ChangeNotifier {
     required String status, required String complaint, required String repairAction, required int totalCost, required int warrantyDays,
     required String paymentStatus, required int paidAmount, required String beforePhotoUrl, required String afterPhotoUrl,
     required int sparepartCost, required String sparepartSource, required String sparepartNote, required String techNote,
-    String? technician, int? laborCost, int? customerPartsCost, int? discount, bool? isCostConfirmed,
-    String? paymentMethod, DateTime? estimatedCompletionAt, List<WarrantyPartItem>? warrantyItems,
+    String? technician, int? laborCost, int? customerPartsCost, int? discount,
+    String? voucherCode, String? voucherTitle, String? voucherKind, int? voucherDiscount,
+    bool? isCostConfirmed, String? paymentMethod, DateTime? estimatedCompletionAt, List<WarrantyPartItem>? warrantyItems,
   }) async {
     final normalizedPaid = paymentStatus == 'Lunas' ? totalCost : (paymentStatus == 'Belum Bayar' ? 0 : paidAmount);
     final now = DateTime.now();
@@ -1410,6 +1528,10 @@ class AppDataController extends ChangeNotifier {
       'sparepartCost': sparepartCost, 'sparepartSource': sparepartSource, 'sparepartNote': sparepartNote.trim(), 'techNote': techNote.trim(), 'statusHistory': updatedHist,
       if (technician != null) 'technician': technician.trim(), if (laborCost != null) 'laborCost': laborCost,
       if (customerPartsCost != null) 'customerPartsCost': customerPartsCost, if (discount != null) 'discount': discount,
+      if (voucherCode != null) 'voucherCode': voucherCode.trim().toUpperCase(),
+      if (voucherTitle != null) 'voucherTitle': voucherTitle.trim(),
+      if (voucherKind != null) 'voucherKind': voucherKind.trim(),
+      if (voucherDiscount != null) 'voucherDiscount': voucherDiscount,
       'isCostConfirmed': confirmed,
       if (paymentMethod != null) 'paymentMethod': paymentStatus == 'Belum Bayar' ? '-' : paymentMethod,
       if (estimatedCompletionAt != null) 'estimatedCompletionAt': Timestamp.fromDate(estimatedCompletionAt),
@@ -1509,7 +1631,7 @@ class AppDataController extends ChangeNotifier {
 
   @override
   void dispose() {
-    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub]) {
+    for (final sub in [_otpSub, _splashSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub]) {
       sub?.cancel();
     }
     super.dispose();
