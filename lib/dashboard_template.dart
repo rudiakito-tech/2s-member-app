@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -422,26 +423,60 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ],
       );
 
-  Widget _buildSearchBar() => Container(
-        height: 46,
-        padding: const EdgeInsets.only(left: 14, right: 4),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.97), borderRadius: BorderRadius.circular(24), border: Border.all(color: DashTheme.border, width: 1.3), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 3))]),
-        child: Row(children: [
-          const Icon(Icons.search, color: DashTheme.textMuted, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _searchC,
-              onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
-              style: const TextStyle(fontSize: 13, color: DashTheme.textDark),
-              decoration: const InputDecoration(border: InputBorder.none, hintText: 'Cari menu, promo, layanan, atau produk...', hintStyle: TextStyle(color: DashTheme.textMuted, fontSize: 12.5)),
+  Widget _buildSearchBar({bool isGlass = false}) {
+    final bar = Container(
+      height: 46,
+      padding: const EdgeInsets.only(left: 14, right: 4),
+      decoration: BoxDecoration(
+        color: isGlass ? Colors.white.withValues(alpha: 0.64) : Colors.white.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: isGlass ? Colors.white.withValues(alpha: 0.80) : DashTheme.border,
+          width: 1.3,
+        ),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 3))],
+      ),
+      child: Row(children: [
+        Icon(Icons.search, color: isGlass ? DashTheme.textDark : DashTheme.textMuted, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: TextField(
+            controller: _searchC,
+            onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: DashTheme.textDark),
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              hintText: 'Cari menu, promo, layanan, atau produk...',
+              hintStyle: TextStyle(
+                color: isGlass ? DashTheme.textDark.withValues(alpha: 0.72) : DashTheme.textMuted,
+                fontSize: 12.5,
+              ),
             ),
           ),
-          if (_searchQuery.isNotEmpty)
-            IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }),
-          Container(width: 38, height: 38, decoration: const BoxDecoration(color: Color(0xFF1E56A0), shape: BoxShape.circle), child: const Icon(Icons.search, color: Colors.white, size: 19)),
-        ]),
-      );
+        ),
+        if (_searchQuery.isNotEmpty)
+          IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _searchC.clear(); setState(() => _searchQuery = ''); }),
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E56A0).withValues(alpha: isGlass ? 0.88 : 1.0),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(Icons.search, color: Colors.white, size: 19),
+        ),
+      ]),
+    );
+
+    if (!isGlass) return bar;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+        child: bar,
+      ),
+    );
+  }
 
   Widget _buildDanaPromoHeader(MemberUser? u, HomeHeaderConfig headerCfg) {
     final canTap = headerCfg.actionType != 'none' && headerCfg.actionTarget.trim().isNotEmpty;
@@ -513,7 +548,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
                           : const SizedBox.shrink(),
                     ),
                   ),
-                  _buildSearchBar(),
+                  _buildSearchBar(isGlass: true),
                 ],
               ),
             ),
@@ -550,7 +585,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
               children: [
                 _buildHeadProfileRow(u),
                 const SizedBox(height: 14),
-                _buildSearchBar(),
+                _buildSearchBar(isGlass: false),
               ],
             ),
           ),
