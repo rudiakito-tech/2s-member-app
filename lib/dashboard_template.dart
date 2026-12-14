@@ -8,8 +8,6 @@ import 'affiliate_page.dart';
 import 'app_config.dart';
 import 'auth_page.dart';
 import 'checkin_mission_page.dart';
-import 'cloudinary_service.dart';
-import 'create_nota_page.dart';
 import 'data_store.dart';
 import 'jp_theme_widgets.dart';
 import 'leaderboard_page.dart';
@@ -17,6 +15,7 @@ import 'menu_layanan_page.dart';
 import 'mission_detail_page.dart';
 import 'my_vouchers_page.dart';
 import 'point_history_page.dart';
+import 'profile_settings_page.dart';
 import 'promo_page.dart';
 import 'qr_member_widgets.dart';
 import 'service_detail_page.dart';
@@ -55,7 +54,7 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
   String _selectedCategory = 'Voucher';
   String _searchQuery = '', _storeQuery = '';
   double _spinTurns = 0;
-  bool _uploadingAvatar = false, _verifyingGoogle = false, _spinning = false, _checkingIn = false;
+  bool _spinning = false, _checkingIn = false;
   DateTime? _lastBackPressTime;
 
   final _searchC = TextEditingController(), _storeSearchC = TextEditingController();
@@ -103,6 +102,33 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
         ),
       ),
     );
+  }
+
+  void _openProfileSettings() {
+    if (widget.ctrl.isGuest) return _promptLogin('membuka Pengaturan Akun');
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileSettingsPage(ctrl: widget.ctrl)));
+  }
+
+  Future<void> _confirmLogout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari Akun?'),
+        content: const Text('Anda harus login kembali untuk mengecek nota servis, poin, dan voucher.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await widget.ctrl.logout();
+      if (mounted) setState(() => _navIndex = 0);
+    }
   }
 
   void _onCenter2STap() {
@@ -1041,225 +1067,431 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
     ]);
   }
 
-  Future<void> _showEditProfileDialog(MemberUser u) async {
-    final nameC = TextEditingController(text: u.name);
-    final birthC = TextEditingController(text: u.birthDate);
-    final cityC = TextEditingController(text: u.city);
-    String gender = u.gender.isNotEmpty ? u.gender : 'Laki-laki';
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Lengkapi Profil Member'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nama Lengkap', border: OutlineInputBorder())),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: birthC,
-                  readOnly: true,
-                  decoration: const InputDecoration(labelText: 'Tanggal Lahir', border: OutlineInputBorder(), suffixIcon: Icon(Icons.calendar_today)),
-                  onTap: () async {
-                    final d = await showDatePicker(context: ctx, initialDate: u.birthDateParsed ?? DateTime(2000, 1, 1), firstDate: DateTime(1950), lastDate: DateTime.now());
-                    if (d != null) setDlg(() => birthC.text = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
-                  },
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value: gender,
-                  decoration: const InputDecoration(labelText: 'Jenis Kelamin', border: OutlineInputBorder()),
-                  items: ['Laki-laki', 'Perempuan'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
-                  onChanged: (v) => setDlg(() => gender = v ?? 'Laki-laki'),
-                ),
-                const SizedBox(height: 8),
-                TextField(controller: cityC, decoration: const InputDecoration(labelText: 'Kota / Alamat', border: OutlineInputBorder())),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-            FilledButton(
-              onPressed: () async {
-                final errSave = await widget.ctrl.updateMemberProfile(name: nameC.text, birthDate: birthC.text, city: cityC.text, gender: gender);
-                if (errSave != null) {
-                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(errSave)));
-                  return;
-                }
-                if (!widget.ctrl.isMissionClaimed('perm_complete_profile')) {
-                  await widget.ctrl.claimMissionV2('perm_complete_profile');
-                }
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil berhasil disimpan!')));
-              },
-              child: const Text('Simpan'),
-            ),
-          ],
+  Widget _profileSectionLabel(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+        child: Text(
+          title.toUpperCase(),
+          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, letterSpacing: 0.7, color: DashTheme.textMuted),
         ),
-      ),
+      );
+
+  Widget _profileGroupCard(List<Widget> tiles) {
+    final rows = <Widget>[];
+    for (int i = 0; i < tiles.length; i++) {
+      rows.add(tiles[i]);
+      if (i < tiles.length - 1) {
+        rows.add(const Divider(height: 1, thickness: 1, indent: 56, endIndent: 14, color: Color(0xFFF3E9D8)));
+      }
+    }
+    return Container(
+      decoration: _cardDeco(r: 18),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: rows),
     );
   }
 
+  Widget _profileMenuTile({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    Widget? badge,
+    required VoidCallback onTap,
+  }) =>
+      ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+        leading: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(color: iconColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(11)),
+          child: Icon(icon, color: iconColor, size: 20),
+        ),
+        title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted)),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (badge != null) ...[badge, const SizedBox(width: 6)],
+            const Icon(Icons.chevron_right, size: 19, color: DashTheme.textMuted),
+          ],
+        ),
+        onTap: onTap,
+      );
+
   Widget _buildProfileScreen() {
     final ctrl = widget.ctrl, u = ctrl.currentUser;
+
+    // TAMPILAN PROFIL MODE TAMU (RAPI & TERSTRUKTUR)
     if (u == null) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.account_circle, size: 80, color: DashTheme.textMuted),
-        const SizedBox(height: 12),
-        const Text('Belum Login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 6),
-        FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () => _openAuth(tab: 0), child: const Text('Login Sekarang')),
-        TextButton(onPressed: () => _openAuth(tab: 1), child: const Text('Daftar Akun Baru')),
-        OutlinedButton.icon(onPressed: _openHelpAndComplaintsWa, icon: const Icon(Icons.support_agent, color: Colors.green), label: const Text('Bantuan & Aduan (WhatsApp)')),
-      ])));
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          const Center(child: Text('Profil Saya', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: _cardDeco(color: const Color(0xFFFFFBF2), border: JpColors.gold, r: 20),
+            child: Column(
+              children: [
+                const CircleAvatar(radius: 34, backgroundColor: DashTheme.primarySoft, child: Icon(Icons.person_outline_rounded, size: 38, color: DashTheme.textDark)),
+                const SizedBox(height: 10),
+                const Text('Masuk ke 2S Member', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+                const SizedBox(height: 4),
+                const Text('Cek progres servis, e-Nota, garansi digital, & kumpulkan poin belanja.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: DashTheme.textMuted)),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () => _openAuth(tab: 0), child: const Text('Login', style: TextStyle(fontWeight: FontWeight.bold)))),
+                    const SizedBox(width: 10),
+                    Expanded(child: OutlinedButton(onPressed: () => _openAuth(tab: 1), child: const Text('Daftar Akun'))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          _profileSectionLabel('Layanan & Bantuan'),
+          _profileGroupCard([
+            _profileMenuTile(
+              icon: Icons.emoji_events_rounded,
+              iconColor: JpColors.gold,
+              title: 'Peringkat Member (Top 50)',
+              subtitle: 'Lihat leaderboard member aktif 2S',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: ctrl))),
+            ),
+            _profileMenuTile(
+              icon: Icons.location_on_outlined,
+              iconColor: Colors.redAccent,
+              title: 'Lokasi Cabang & Rute Peta',
+              subtitle: 'OpenStreetMap & jarak GPS ke cabang terdekat',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))),
+            ),
+            _profileMenuTile(
+              icon: Icons.support_agent,
+              iconColor: const Color(0xFF1E8E3E),
+              title: 'Bantuan & Aduan',
+              subtitle: 'Hubungi Admin 2S Service HP via WhatsApp',
+              onTap: _openHelpAndComplaintsWa,
+            ),
+          ]),
+        ],
+      );
     }
 
-    final profileOk = LoyaltyEngine.validateProfileCompleteness(name: u.name, phone: u.phone, isWaVerified: u.isWaVerified, birthDate: u.birthDateParsed, cityOrAddress: u.city).ok;
+    final profileOk = LoyaltyEngine.validateProfileCompleteness(
+      name: u.name,
+      phone: u.phone,
+      isWaVerified: u.isWaVerified,
+      birthDate: u.birthDateParsed,
+      cityOrAddress: u.city,
+    ).ok;
+    final emailVerified = u.isEmailVerified && u.email.isNotEmpty;
+    final availVoucherCount = ctrl.myUserVouchers.where((v) => v.isAvailable).length;
+    final rank = ctrl.myLeaderboardRank;
 
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 28), children: [
-      const Center(child: Text('Profil Member', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark))),
-      const SizedBox(height: 14),
-      Row(children: [
-        Container(width: 74, height: 74, decoration: BoxDecoration(color: DashTheme.primarySoft, borderRadius: BorderRadius.circular(18), border: Border.all(color: JpColors.gold, width: 2)), clipBehavior: Clip.antiAlias, child: u.photoUrl.isNotEmpty ? Image.network(u.photoUrl, fit: BoxFit.cover) : const Icon(Icons.person, color: DashTheme.textDark, size: 36)),
-        const SizedBox(width: 14),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(u.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
-          Text('WA: ${u.phone}', style: const TextStyle(fontSize: 12.5, color: DashTheme.textMuted)),
-          const SizedBox(height: 8),
-          Row(children: [
-            _miniIconBtn(_uploadingAvatar ? Icons.hourglass_top : Icons.camera_alt, _uploadingAvatar ? null : () async {
-              setState(() => _uploadingAvatar = true);
-              final res = await CloudinaryService.pickAndUpload(context, folder: '2s_member/profiles');
-              if (!mounted) return;
-              setState(() => _uploadingAvatar = false);
-              if (res?.url != null) {
-                await ctrl.updateProfilePhoto(res!.url!);
-                if (!ctrl.isMissionClaimed('perm_profile_photo')) {
-                  final err = await ctrl.claimMissionV2('perm_profile_photo');
-                  if (mounted && err == null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Foto profil tersimpan! Bonus +20 Poin!')));
-                }
-              }
-            }),
-            const SizedBox(width: 8),
-            _miniIconBtn(Icons.qr_code_2, () => showMemberQrDialog(context, u)),
-            const SizedBox(width: 8),
-            _miniIconBtn(Icons.logout, () => ctrl.logout(), bg: Colors.redAccent),
-          ]),
-        ])),
-      ]),
-      const SizedBox(height: 16),
-      Row(children: [
-        Expanded(child: GestureDetector(onTap: _openPointHistory, child: _statCardInner(Icons.stars, JpColors.gold, '${u.points}', 'Poin >'))),
-        const SizedBox(width: 10),
-        _statCard(Icons.workspace_premium, Colors.blue, u.tier, 'Tier'),
-        const SizedBox(width: 10),
-        _statCard(Icons.local_fire_department, Colors.deepOrange, '${u.totalCheckIns}x', 'Check-in'),
-      ]),
-      const SizedBox(height: 10),
+    int pendingBonusPts = 0;
+    if (!profileOk && !ctrl.isMissionClaimed('perm_complete_profile')) pendingBonusPts += 30;
+    if (!emailVerified && !ctrl.isMissionClaimed('perm_verify_email')) pendingBonusPts += 50;
+    if (u.photoUrl.isEmpty && !ctrl.isMissionClaimed('perm_profile_photo')) pendingBonusPts += 20;
 
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: _cardDeco(r: 16),
-        child: Row(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(width: 36),
+            const Text('Profil Saya', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+            IconButton(
+              tooltip: 'Pengaturan Akun',
+              onPressed: _openProfileSettings,
+              icon: const Icon(Icons.settings_outlined, color: DashTheme.textDark),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+
+        // KARTU IDENTITAS MEMBER
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: _cardDeco(color: const Color(0xFFFFFBF2), border: JpColors.gold, r: 20),
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  Text('Data Profil ${profileOk ? "Lengkap ✓" : "(+30 Poin)"}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  Text(profileOk ? '${u.city} • Lahir: ${u.birthDate}' : 'Lengkapi Tgl Lahir & Kota untuk klaim +30 Poin', style: const TextStyle(fontSize: 12, color: DashTheme.textMuted)),
+                  GestureDetector(
+                    onTap: _openProfileSettings,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: DashTheme.primarySoft,
+                            border: Border.all(color: JpColors.gold, width: 2.5),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: u.photoUrl.isNotEmpty
+                              ? Image.network(u.photoUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.person, color: DashTheme.textDark, size: 34))
+                              : const Icon(Icons.person, color: DashTheme.textDark, size: 34),
+                        ),
+                        Positioned(top: -10, left: -4, child: JpTierCrown(tier: u.tier, size: 22)),
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(color: DashTheme.primary, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)),
+                            child: const Icon(Icons.edit, color: Colors.white, size: 11),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                u.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: DashTheme.textDark),
+                              ),
+                            ),
+                            if (u.isWaVerified)
+                              const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.verified, color: Color(0xFF2D8CFF), size: 17)),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text('WA: ${u.phone}', style: const TextStyle(fontSize: 12, color: DashTheme.textMuted, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                              decoration: BoxDecoration(color: JpColors.gold, borderRadius: BorderRadius.circular(10)),
+                              child: Text('${u.tier} Member', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+                            ),
+                            const SizedBox(width: 6),
+                            GestureDetector(
+                              onTap: () {
+                                Clipboard.setData(ClipboardData(text: u.referralCode));
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ID Member disalin!')));
+                              },
+                              child: Row(
+                                children: [
+                                  Text(u.referralCode, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF6A1B9A))),
+                                  const SizedBox(width: 3),
+                                  const Icon(Icons.copy, size: 12, color: Color(0xFF6A1B9A)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => showMemberQrDialog(context, u),
+                    child: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: JpColors.gold)),
+                      child: const Column(
+                        children: [
+                          Icon(Icons.qr_code_2, size: 28, color: DashTheme.textDark),
+                          Text('QR Saya', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 22, color: Color(0xFFEBDCBE)),
+              Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: _openPointHistory,
+                      child: Column(
+                        children: [
+                          Text('${u.points} pts', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: DashTheme.primary)),
+                          const Text('Member Poin >', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: DashTheme.textMuted)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(width: 1, height: 28, color: const Color(0xFFEBDCBE)),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: ctrl))),
+                      child: Column(
+                        children: [
+                          Text(rank != null ? '#$rank' : 'Top 50', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: DashTheme.textDark)),
+                          const Text('Peringkat >', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: DashTheme.textMuted)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(width: 1, height: 28, color: const Color(0xFFEBDCBE)),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
+                      child: Column(
+                        children: [
+                          Text('${u.totalCheckIns}x', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF1E8E3E))),
+                          const Text('Check-in >', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: DashTheme.textMuted)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        // BANNER RINGKAS JIKA MASIH ADA DATA PROFIL / VERIFIKASI YANG BELUM LENGKAP
+        if (!profileOk || !emailVerified) ...[
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: _openProfileSettings,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF3FF),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFF93C5FD)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_user_outlined, color: Color(0xFF1E56A0), size: 26),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Lengkapi Profil & Verifikasi Akun', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: JpColors.navy)),
+                        Text(
+                          pendingBonusPts > 0
+                              ? 'Selesaikan di Pengaturan untuk klaim hingga +$pendingBonusPts Poin!'
+                              : 'Lengkapi data diri & Gmail Anda di menu Pengaturan.',
+                          style: const TextStyle(fontSize: 11.5, color: DashTheme.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Text('Atur >', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, color: Color(0xFF1E56A0))),
                 ],
               ),
             ),
-            FilledButton(style: FilledButton.styleFrom(backgroundColor: DashTheme.primary), onPressed: () => _showEditProfileDialog(u), child: Text(profileOk ? 'Edit' : 'Lengkapi')),
-          ],
-        ),
-      ),
-      const SizedBox(height: 10),
-
-      // MENU VOUCHER SAYA DI PROFIL
-      Card(
-        child: ListTile(
-          leading: const Icon(Icons.confirmation_number_outlined, color: Color(0xFF7B1FA2)),
-          title: const Text('Voucher Saya (Milikmu)', style: TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text('${ctrl.myUserVouchers.where((v) => v.isAvailable).length} voucher tersedia • Siap digunakan'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _openMyVouchersPage,
-        ),
-      ),
-
-      Card(child: ListTile(leading: const Icon(Icons.fact_check_outlined, color: Color(0xFF3D9680)), title: const Text('Check-in Harian & Misi', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Kalender bulanan, misi harian & permanen'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))))),
-      Card(child: ListTile(leading: const Icon(Icons.location_on_outlined, color: Colors.redAccent), title: const Text('Lokasi Cabang & Rute Peta', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('OpenStreetMap, jarak GPS & petunjuk arah'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))))),
-      Card(child: ListTile(leading: const Icon(Icons.support_agent, color: Colors.green), title: const Text('Bantuan & Aduan', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('Hubungi Admin 2S Service via WhatsApp'), trailing: const Icon(Icons.chevron_right), onTap: _openHelpAndComplaintsWa)),
-      const SizedBox(height: 10),
-      Container(padding: const EdgeInsets.all(14), decoration: _cardDeco(r: 16), child: Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Program Afiliasi 2S', style: TextStyle(fontWeight: FontWeight.w800)), Text('${u.referralCode} • Komisi 10%', style: const TextStyle(fontSize: 12, color: DashTheme.primary, fontWeight: FontWeight.w700))])),
-        FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF6A1B9A)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: widget.ctrl))), child: const Text('Buka')),
-      ])),
-      const SizedBox(height: 12),
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: _cardDeco(r: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Verifikasi Gmail (+50 Poin)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: DashTheme.textDark)),
-            const SizedBox(height: 6),
-            if (u.isEmailVerified && u.email.isNotEmpty)
-              Row(
-                children: [
-                  const Icon(Icons.check_circle, color: Color(0xFF1E8E3E), size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('Terverifikasi: ${u.email}', style: const TextStyle(color: Color(0xFF1E8E3E), fontWeight: FontWeight.w800, fontSize: 13))),
-                ],
-              )
-            else ...[
-              const Text('Verifikasi akun Gmail Anda via Firebase Authentication untuk klaim +50 Member Poin.', style: TextStyle(fontSize: 12, color: DashTheme.textMuted)),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity, height: 44,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(backgroundColor: Colors.white, side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                  onPressed: _verifyingGoogle
-                      ? null
-                      : () async {
-                          setState(() => _verifyingGoogle = true);
-                          final err = await ctrl.verifyEmailWithGoogle();
-                          if (!mounted) return;
-                          setState(() => _verifyingGoogle = false);
-                          if (err != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                          else ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Selamat! Akun Gmail Anda berhasil diverifikasi (+50 Poin).')));
-                        },
-                  child: _verifyingGoogle ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFDB4437))), SizedBox(width: 8), Text('Verifikasi dengan Gmail / Google', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: DashTheme.textDark))]),
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MissionDetailPage(ctrl: ctrl, missionId: 'perm_verify_email'))),
-                child: const Text('Atau verifikasi lewat Link Email >', style: TextStyle(fontSize: 12)),
-              ),
-            ],
-          ],
-        ),
-      ),
-      const SizedBox(height: 16),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text('Peringkat Member (Top 10)', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: DashTheme.textDark)),
-          GestureDetector(
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: widget.ctrl))),
-            child: const Text('Lihat Top 50 >', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DashTheme.primary)),
           ),
         ],
-      ),
-      const SizedBox(height: 8),
-      ...List.generate(widget.ctrl.leaderboard.take(10).length, (i) {
-        final item = widget.ctrl.leaderboard[i];
-        return Card(child: ListTile(dense: true, leading: CircleAvatar(backgroundColor: DashTheme.primarySoft, child: Text('#${i + 1}', style: const TextStyle(color: DashTheme.primary, fontWeight: FontWeight.bold))), title: Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Tier: ${item['tier']}'), trailing: Text('${item['points']} pts', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.amber))));
-      }),
-    ]);
+
+        _profileSectionLabel('Aktivitas & Keuntungan'),
+        _profileGroupCard([
+          _profileMenuTile(
+            icon: Icons.confirmation_number_outlined,
+            iconColor: const Color(0xFF7B1FA2),
+            title: 'Voucher Saya',
+            subtitle: availVoucherCount > 0 ? '$availVoucherCount voucher aktif siap digunakan' : 'Lihat riwayat & tukar voucher',
+            badge: availVoucherCount > 0
+                ? Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(color: const Color(0xFF7B1FA2).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                    child: Text('$availVoucherCount', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFF7B1FA2))),
+                  )
+                : null,
+            onTap: _openMyVouchersPage,
+          ),
+          _profileMenuTile(
+            icon: Icons.stars_rounded,
+            iconColor: JpColors.gold,
+            title: 'Riwayat Member Point',
+            subtitle: 'Catatan poin masuk dari servis, check-in, & misi',
+            onTap: _openPointHistory,
+          ),
+          _profileMenuTile(
+            icon: Icons.fact_check_outlined,
+            iconColor: const Color(0xFF3D9680),
+            title: 'Check-in & Misi Harian',
+            subtitle: 'Kalender streak mingguan & daftar misi poin',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CheckInMissionPage(ctrl: ctrl))),
+          ),
+          _profileMenuTile(
+            icon: Icons.group_add_outlined,
+            iconColor: const Color(0xFF6A1B9A),
+            title: 'Program Afiliasi & Dompet',
+            subtitle: 'Ajak teman & tarik komisi 10% ke e-Wallet/Bank',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AffiliatePage(ctrl: ctrl))),
+          ),
+          _profileMenuTile(
+            icon: Icons.emoji_events_outlined,
+            iconColor: Colors.amber[800]!,
+            title: 'Peringkat Member (Top 50)',
+            subtitle: rank != null ? 'Posisi Anda saat ini: Peringkat #$rank' : 'Lihat leaderboard member 2S',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LeaderboardPage(ctrl: ctrl))),
+          ),
+        ]),
+
+        _profileSectionLabel('Layanan & Toko'),
+        _profileGroupCard([
+          _profileMenuTile(
+            icon: Icons.build_circle_outlined,
+            iconColor: DashTheme.primary,
+            title: 'Riwayat Service & Garansi',
+            subtitle: 'Cek progres servis, foto Before/After & e-Nota',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServiceHistoryPage(ctrl: ctrl))),
+          ),
+          _profileMenuTile(
+            icon: Icons.location_on_outlined,
+            iconColor: Colors.redAccent,
+            title: 'Lokasi Cabang & Rute Peta',
+            subtitle: 'OpenStreetMap, jarak GPS & petunjuk arah',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesTemplatePage(ctrl: ctrl))),
+          ),
+        ]),
+
+        _profileSectionLabel('Pengaturan & Bantuan'),
+        _profileGroupCard([
+          _profileMenuTile(
+            icon: Icons.manage_accounts_outlined,
+            iconColor: const Color(0xFF1E56A0),
+            title: 'Pengaturan Akun & Profil',
+            subtitle: 'Data diri, foto profil, verifikasi Gmail & password',
+            onTap: _openProfileSettings,
+          ),
+          _profileMenuTile(
+            icon: Icons.support_agent_outlined,
+            iconColor: const Color(0xFF1E8E3E),
+            title: 'Bantuan & Aduan',
+            subtitle: 'Hubungi Admin 2S Service HP via WhatsApp',
+            onTap: _openHelpAndComplaintsWa,
+          ),
+        ]),
+
+        const SizedBox(height: 18),
+        SizedBox(
+          height: 46,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: Colors.red[700],
+              side: BorderSide(color: Colors.red.shade200, width: 1.2),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: _confirmLogout,
+            icon: const Icon(Icons.logout_rounded, size: 18),
+            label: const Text('Keluar dari Akun', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) => Row(
@@ -1270,19 +1502,6 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
             GestureDetector(onTap: onSeeAll, child: const Text('Lihat Semua >', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: DashTheme.primary))),
         ],
       );
-
-  Widget _miniIconBtn(IconData icon, VoidCallback? onTap, {Color? bg}) {
-    final color = bg ?? DashTheme.primary;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(color: color.withValues(alpha: onTap == null ? 0.45 : 1.0), borderRadius: BorderRadius.circular(10)),
-        child: Icon(icon, color: Colors.white, size: 18),
-      ),
-    );
-  }
 
   Widget _statCard(IconData icon, Color color, String value, String label) => Expanded(child: _statCardInner(icon, color, value, label));
 
