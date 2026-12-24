@@ -14,6 +14,7 @@ import 'leaderboard_page.dart';
 import 'menu_layanan_page.dart';
 import 'mission_detail_page.dart';
 import 'my_vouchers_page.dart';
+import 'notification_page.dart';
 import 'point_history_page.dart';
 import 'profile_settings_page.dart';
 import 'promo_page.dart';
@@ -433,6 +434,41 @@ class _MainDashboardShellState extends State<MainDashboardShell> {
             ]),
           ),
           const SizedBox(width: 8),
+          if (u != null)
+            GestureDetector(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationInboxPage(ctrl: widget.ctrl))),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: JpColors.gold, width: 1.5),
+                    ),
+                    child: const Icon(Icons.notifications, color: DashTheme.textDark),
+                  ),
+                  if (widget.ctrl.unreadNotificationCount > 0)
+                    Positioned(
+                      right: -2,
+                      top: -2,
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+                        child: Text(
+                          widget.ctrl.unreadNotificationCount > 99 ? '99+' : '${widget.ctrl.unreadNotificationCount}',
+                          style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (u != null) const SizedBox(width: 8),
           GestureDetector(
             onTap: () => u == null ? _openAuth(tab: 0) : showMemberQrDialog(context, u),
             child: Container(

@@ -28,7 +28,7 @@ class FcmNotificationService {
       FirebaseMessaging.onMessageOpenedApp.listen((message) {
         notificationOpenMessages.add(message);
       });
-      FirebaseMessaging.onTokenRefresh.listen((token) async {
+      FirebaseMessaging.instance.onTokenRefresh.listen((token) async {
         currentToken = token;
         await onTokenUpdated?.call(token);
       });

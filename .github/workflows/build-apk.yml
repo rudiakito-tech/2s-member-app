@@ -98,13 +98,32 @@ jobs:
           fi
 
       - name: Generate Android wrapper if missing
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org com.duas.service --project-name member_2s /tmp/tpl
             cp -r /tmp/tpl/android ./android
           fi
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json
+            if [ -f "android/app/build.gradle.kts" ] && ! grep -q "com.google.gms.google-services" android/app/build.gradle.kts; then
+              sed -i 's/id("com.android.application")/id("com.android.application")\n    id("com.google.gms.google-services")/' android/app/build.gradle.kts
+              if [ -f "android/build.gradle.kts" ] && ! grep -q "google.gms.google-services" android/build.gradle.kts; then
+                sed -i '/plugins {/a\    id("com.google.gms.google-services") version "4.4.2" apply false' android/build.gradle.kts
+              fi
+            elif [ -f "android/app/build.gradle" ] && ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
+              sed -i 's/apply plugin: .com.android.application./apply plugin: "com.android.application"\napply plugin: "com.google.gms.google-services"/' android/app/build.gradle
+              if [ -f "android/build.gradle" ] && ! grep -q "com.google.gms:google-services" android/build.gradle; then
+                sed -i '/dependencies {/a\        classpath "com.google.gms:google-services:4.4.2"' android/build.gradle
+              fi
+            fi
+          fi
           if ! grep -q "android.permission.INTERNET" android/app/src/main/AndroidManifest.xml; then
             sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          fi
+          if ! grep -q "android.permission.POST_NOTIFICATIONS" android/app/src/main/AndroidManifest.xml; then
+            sed -i 's/<application/<uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
           fi
           if ! grep -q "android.permission.ACCESS_FINE_LOCATION" android/app/src/main/AndroidManifest.xml; then
             sed -i 's/<application/<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"\/>\n    <application/' android/app/src/main/AndroidManifest.xml

@@ -406,6 +406,23 @@ class AppliedServiceVoucher {
   bool get isUserVoucher => kind == 'user';
 }
 
+class AppNotificationItem {
+  final String id, title, body, type;
+  final Map<String, dynamic> data;
+  final DateTime createdAt;
+  final bool isRead;
+
+  const AppNotificationItem({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.type,
+    this.data = const {},
+    required this.createdAt,
+    this.isRead = false,
+  });
+}
+
 class StoreOrder {
   final String id, orderNo, customerPhone, customerName, productName, voucherCode, deliveryType;
   String status;
