@@ -75,6 +75,7 @@ Pastikan `google-services.json` berasal dari project Firebase yang sama dengan `
 7. Uji foreground notification, notification open app, dan terminated state.
 8. Pastikan status unread/read, hapus semua, dan navigasi inbox bekerja.
 9. Perbaiki atau commit perubahan lokal lain yang masih belum berkaitan dengan FCM.
+10. Verifikasi build setelah upgrade `firebase_messaging` menjadi `^17.2.0`.
 
 ## Perubahan lokal yang belum dipush
 
