@@ -9,6 +9,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_config.dart';
+import 'fcm_notification_service.dart';
 import 'loyalty_api_service.dart';
 import 'loyalty_engine.dart';
 import 'loyalty_models.dart';
@@ -36,7 +37,7 @@ class AppDataController extends ChangeNotifier {
   final Set<String> _completedLocalEventIds = {};
 
   StreamSubscription<DocumentSnapshot>? _otpSub, _splashSub, _homeHeaderSub, _userDocSub, _checkInCfgSub;
-  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub, _withdrawSub, _myVouchersSub;
+  StreamSubscription<QuerySnapshot>? _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _promoSub, _custSub, _ledgerSub, _checkInsSub, _missionCfgSub, _missionClaimSub, _pointTxSub, _refFriendSub, _branchSub, _withdrawSub, _myVouchersSub, _notificationsSub;
 
   List<PromoBannerItem> promos = [];
   List<BranchItem> branches = [];
@@ -52,6 +53,7 @@ class AppDataController extends ChangeNotifier {
   List<MemberUser> allCustomers = [];
   List<CashLedgerItem> cashLedgers = [];
   List<AffiliateWithdrawal> allAffiliateWithdrawals = [];
+  List<AppNotificationItem> notifications = [];
   Map<String, CheckInRecord> checkInRecords = {};
   List<MissionConfig> missionConfigs = [];
   Map<String, DateTime> missionClaims = {};
@@ -365,6 +367,13 @@ class AppDataController extends ChangeNotifier {
         'totalAffiliateWithdrawn': FieldValue.increment(w.amount),
       }).catchError((_) {});
     }
+
+    await sendPushNotification(
+      targetPhone: w.userPhone,
+      title: 'Update Penarikan Komisi',
+      body: 'Penarikan Rp ${formatRupiah(w.amount)} sekarang berstatus: $newStatus.',
+      data: {'type': 'affiliate_withdrawal', 'withdrawalId': w.id, 'status': newStatus},
+    );
 
     notifyListeners();
     return null;
@@ -1018,10 +1027,74 @@ class AppDataController extends ChangeNotifier {
         lastCheckInDate: (d['lastCheckInDate'] as Timestamp?)?.toDate(), lastSpinDate: (d['lastSpinDate'] as Timestamp?)?.toDate(),
       );
 
+  void _listenNotifications(String phone) {
+    _notificationsSub?.cancel();
+    _notificationsSub = _db
+        .collection('users')
+        .doc(phone)
+        .collection('notifications')
+        .orderBy('createdAt', descending: true)
+        .limit(100)
+        .snapshots()
+        .listen((snap) {
+      notifications = snap.docs.map((doc) {
+        final d = doc.data();
+        final rawData = d['data'];
+        return AppNotificationItem(
+          id: doc.id,
+          title: (d['title'] ?? '2S Member').toString(),
+          body: (d['body'] ?? '').toString(),
+          type: (d['type'] ?? 'promo').toString(),
+          data: rawData is Map ? Map<String, dynamic>.from(rawData) : {},
+          createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+          isRead: d['isRead'] ?? false,
+        );
+      }).toList();
+      notifyListeners();
+    });
+  }
+
+  int get unreadNotificationCount => notifications.where((n) => !n.isRead).length;
+
+  Future<void> markNotificationRead(AppNotificationItem item) async {
+    if (currentUser == null || item.isRead) return;
+    await _db
+        .collection('users')
+        .doc(currentUser!.phone)
+        .collection('notifications')
+        .doc(item.id)
+        .update({'isRead': true});
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    if (currentUser == null) return;
+    final batch = _db.batch();
+    for (final item in notifications.where((n) => !n.isRead)) {
+      batch.update(
+        _db.collection('users').doc(currentUser!.phone).collection('notifications').doc(item.id),
+        {'isRead': true},
+      );
+    }
+    await batch.commit();
+  }
+
+  Future<void> clearNotifications() async {
+    if (currentUser == null) return;
+    final batch = _db.batch();
+    for (final item in notifications) {
+      batch.delete(
+        _db.collection('users').doc(currentUser!.phone).collection('notifications').doc(item.id),
+      );
+    }
+    await batch.commit();
+  }
+
   Future<void> _applyLoggedInUser(String phone, Map<String, dynamic> d) async {
     currentUser = _mapMemberUser(phone, d);
     extraStoreDiscount = currentUser!.extraGameStoreDiscount;
+    await FcmNotificationService.initialize(onToken: (token) => _registerFcmToken(token));
     _listenUserLoyaltyStreams(phone, currentUser!.referralCode);
+    _listenNotifications(phone);
     await _loadLeaderboard();
     _listenServices();
     _listenStoreOrders();
@@ -1116,6 +1189,72 @@ class AppDataController extends ChangeNotifier {
     });
   }
 
+  Future<Map<String, dynamic>> _postNotificationsApi(Map<String, dynamic> payload) async {
+    final fbToken = await _tryFbToken();
+    final uri = Uri.parse('${AppConfig.backendBaseUrl}/api/notifications');
+    try {
+      final resp = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          if (_sessionToken != null) 'Authorization': 'Bearer $_sessionToken',
+        },
+        body: jsonEncode({
+          ...payload,
+          if (fbToken != null) 'firebaseIdToken': fbToken,
+        }),
+      ).timeout(const Duration(seconds: 15));
+      return Map<String, dynamic>.from(jsonDecode(resp.body) as Map);
+    } catch (_) {
+      return {'ok': false, 'error': 'Gagal terhubung ke server FCM.'};
+    }
+  }
+
+  Future<void> _registerFcmToken(String token) async {
+    await _postNotificationsApi({
+      'action': 'register_device_token',
+      'token': token,
+      'platform': 'android',
+    });
+  }
+
+  Future<Map<String, dynamic>> sendPushNotification({
+    required String targetPhone,
+    required String title,
+    required String body,
+    Map<String, dynamic> data = const {},
+  }) async {
+    return await _postNotificationsApi({
+      'action': 'send_notification',
+      'targetPhone': targetPhone,
+      'title': title,
+      'body': body,
+      'data': data,
+    });
+  }
+
+  Future<({bool ok, int sent, int saved, String? error})> broadcastPromotion({
+    required String title,
+    required String body,
+    Map<String, dynamic> data = const {},
+  }) async {
+    final res = await _postNotificationsApi({
+      'action': 'broadcast_notification',
+      'title': title,
+      'body': body,
+      'data': data,
+    });
+    if (res['ok'] == true) {
+      return (
+        ok: true,
+        sent: ((res['sent'] ?? 0) as num).toInt(),
+        saved: ((res['saved'] ?? 0) as num).toInt(),
+        error: null,
+      );
+    }
+    return (ok: false, sent: 0, saved: 0, error: res['error']?.toString());
+  }
+
   Future<Map<String, dynamic>> _postVouchersApi(Map<String, dynamic> payload) async {
     if (currentUser == null) return {'ok': false, 'error': 'Silakan login terlebih dahulu.'};
     final fbToken = await _tryFbToken();
@@ -1140,7 +1279,16 @@ class AppDataController extends ChangeNotifier {
 
   Future<String?> redeemStoreVoucher(VoucherItem v) async {
     final res = await _postVouchersApi({'action': 'redeem_store_voucher', 'voucherId': v.id});
-    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal menukarkan voucher.');
+    if (res['ok'] == true) {
+      await sendPushNotification(
+        targetPhone: currentUser!.phone,
+        title: 'Voucher Berhasil Ditukar',
+        body: '${v.title} sudah masuk ke Voucher Saya.',
+        data: {'type': 'voucher', 'voucherId': v.id},
+      );
+      return null;
+    }
+    return res['error']?.toString() ?? 'Gagal menukarkan voucher.';
   }
 
   Future<String?> useUserVoucher(UserVoucher uv, {String usedRef = '', String targetType = '', String? targetPhone, int? subtotal}) async {
@@ -1280,12 +1428,19 @@ class AppDataController extends ChangeNotifier {
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('2s_logged_phone');
+    if (FcmNotificationService.currentToken != null) {
+      await _postNotificationsApi({
+        'action': 'remove_device_token',
+        'token': FcmNotificationService.currentToken,
+      });
+    }
+    await FcmNotificationService.deleteToken();
     await _saveSessionToken(null);
     try { await FirebaseAuth.instance.signOut(); if (_googleReady) await GoogleSignIn.instance.signOut(); } catch (_) {}
-    for (final sub in [_srvSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub]) {
+    for (final sub in [_srvSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub, _notificationsSub]) {
       await sub?.cancel();
     }
-    currentUser = null; services = []; storeOrders = []; pointHistories = []; pointTransactions = [];
+    currentUser = null; services = []; storeOrders = []; pointHistories = []; pointTransactions = []; notifications = [];
     allCustomers = []; cashLedgers = []; allAffiliateWithdrawals = []; myUserVouchers = []; checkInRecords = {}; missionClaims = {}; _hasVerifiedReferralFriend = false;
     notifyListeners();
   }
@@ -1376,6 +1531,12 @@ class AppDataController extends ChangeNotifier {
     await syncServerTime();
     final res = await LoyaltyApiService.postAction('check_in', sessionToken: _sessionToken, body: {'firebaseIdToken': await _tryFbToken()});
     if (res['ok'] != true) return (ok: false, reward: 0, message: res['error']?.toString() ?? 'Check-in gagal.');
+    await sendPushNotification(
+      targetPhone: currentUser!.phone,
+      title: 'Check-in Berhasil',
+      body: 'Anda mendapatkan ${res['reward']} Member Poin.',
+      data: {'type': 'loyalty', 'action': 'check_in'},
+    );
     return (ok: true, reward: ((res['reward'] ?? 0) as num).toInt(), message: 'Check-in berhasil! +${res['reward']} Member Poin');
   }
 
@@ -1460,7 +1621,16 @@ class AppDataController extends ChangeNotifier {
       if (referralCode != null) 'referralCode': referralCode,
       if (fbToken != null) 'firebaseIdToken': fbToken,
     });
-    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal klaim misi.');
+    if (res['ok'] == true) {
+      await sendPushNotification(
+        targetPhone: currentUser!.phone,
+        title: 'Reward Misi Diterima',
+        body: 'Misi berhasil diklaim. +${res['reward']} Member Poin.',
+        data: {'type': 'loyalty', 'action': 'mission', 'missionId': missionId},
+      );
+      return null;
+    }
+    return res['error']?.toString() ?? 'Gagal klaim misi.';
   }
 
   bool isMissionClaimed(String id) => buildMissionViewItems().any((m) => m.config.missionId == id && m.isClaimed);
@@ -1474,6 +1644,12 @@ class AppDataController extends ChangeNotifier {
     if (res['discountVoucher'] != null && ((res['discountVoucher'] as num).toInt()) > 0) {
       extraStoreDiscount = (res['discountVoucher'] as num).toInt();
     }
+    await sendPushNotification(
+      targetPhone: currentUser!.phone,
+      title: 'Spin & Win',
+      body: res['message']?.toString() ?? 'Hadiah mini game sudah masuk.',
+      data: {'type': 'loyalty', 'action': 'spin'},
+    );
     notifyListeners();
     return res['message']?.toString() ?? 'Spin selesai!';
   }
@@ -1577,6 +1753,14 @@ class AppDataController extends ChangeNotifier {
     } else if (status != 'Dibatalkan' && paymentStatus == 'Lunas' && confirmed && totalCost > 0 && !s.pointsAwarded) {
       await LoyaltyApiService.postAction('award_service_points', sessionToken: _sessionToken, body: {'serviceId': s.id, 'firebaseIdToken': await _tryFbToken()});
     }
+    if (s.status != status && s.customerPhone.isNotEmpty && !s.customerPhone.startsWith('TEMP-')) {
+      await sendPushNotification(
+        targetPhone: s.customerPhone,
+        title: 'Update Status Servis',
+        body: 'Nota ${s.invoiceNo}: status sekarang $status.',
+        data: {'type': 'service_status', 'serviceId': s.id, 'status': status},
+      );
+    }
     notifyListeners();
   }
 
@@ -1637,10 +1821,24 @@ class AppDataController extends ChangeNotifier {
       extraStoreDiscount = 0;
       await _db.collection('users').doc(currentUser!.id).update({'extraGameStoreDiscount': 0});
     }
+    await sendPushNotification(
+      targetPhone: currentUser!.phone,
+      title: 'Pesanan Berhasil Dibuat',
+      body: 'Pesanan $ordNo sedang menunggu konfirmasi toko.',
+      data: {'type': 'store_order', 'orderNo': ordNo, 'status': 'Menunggu'},
+    );
     return 'Pesanan $ordNo berhasil! Total bayar: ${formatRupiah(total)}';
   }
 
-  Future<void> updateStoreOrderStatus(StoreOrder o, String newStatus) async => await _db.collection('store_orders').doc(o.id).update({'status': newStatus});
+  Future<void> updateStoreOrderStatus(StoreOrder o, String newStatus) async {
+    await _db.collection('store_orders').doc(o.id).update({'status': newStatus});
+    await sendPushNotification(
+      targetPhone: o.customerPhone,
+      title: 'Update Pesanan Store',
+      body: 'Pesanan ${o.orderNo}: status sekarang $newStatus.',
+      data: {'type': 'store_order', 'orderId': o.id, 'status': newStatus},
+    );
+  }
 
   Future<String?> seedDefaultLoyaltyConfigs() async {
     final res = await LoyaltyApiService.postAction('seed_default_configs', sessionToken: _sessionToken, body: {'firebaseIdToken': await _tryFbToken()});
@@ -1659,12 +1857,21 @@ class AppDataController extends ChangeNotifier {
 
   Future<String?> adjustMemberPointsAdmin({required String targetPhone, required int points, required String description}) async {
     final res = await LoyaltyApiService.postAction('admin_adjust_points', sessionToken: _sessionToken, body: {'targetPhone': targetPhone, 'points': points, 'description': description, 'firebaseIdToken': await _tryFbToken()});
-    return res['ok'] == true ? null : (res['error']?.toString() ?? 'Gagal penyesuaian poin.');
+    if (res['ok'] == true) {
+      await sendPushNotification(
+        targetPhone: targetPhone,
+        title: 'Poin Member Diperbarui',
+        body: '$description. Perubahan: ${points >= 0 ? '+' : ''}$points poin.',
+        data: {'type': 'loyalty', 'action': 'point_adjustment'},
+      );
+      return null;
+    }
+    return res['error']?.toString() ?? 'Gagal penyesuaian poin.';
   }
 
   @override
   void dispose() {
-    for (final sub in [_otpSub, _splashSub, _homeHeaderSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub]) {
+    for (final sub in [_otpSub, _splashSub, _homeHeaderSub, _checkInCfgSub, _missionCfgSub, _branchSub, _promoSub, _srvSub, _prodSub, _vouchSub, _eventVouchSub, _ordSub, _custSub, _ledgerSub, _userDocSub, _checkInsSub, _missionClaimSub, _pointTxSub, _refFriendSub, _withdrawSub, _myVouchersSub, _notificationsSub]) {
       sub?.cancel();
     }
     super.dispose();

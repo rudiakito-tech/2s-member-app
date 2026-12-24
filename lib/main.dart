@@ -10,7 +10,12 @@ import 'app_config.dart';
 import 'auth_page.dart';
 import 'dashboard_template.dart';
 import 'data_store.dart';
+import 'fcm_notification_service.dart';
 import 'jp_theme_widgets.dart';
+import 'notification_page.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+AppDataController? ctrlForNotifications;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,6 +42,24 @@ Future<void> main() async {
   if (AppConfig.useFirebase) {
     await Firebase.initializeApp(options: AppConfig.firebaseAndroidOptions);
   }
+  await FcmNotificationService.initialize(onToken: (_) async {});
+  FcmNotificationService.foregroundMessages.stream.listen((message) {
+    final context = appNavigatorKey.currentContext;
+    if (context == null) return;
+    final title = message.notification?.title ?? '2S Member';
+    final body = message.notification?.body ?? '';
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(body.isEmpty ? title : '$title\n$body'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: 'Buka',
+          onPressed: () => openRemoteNotification(context, ctrlForNotifications!, message.data),
+        ),
+      ),
+    );
+  });
   runApp(TwoSMemberApp(initialSplash: initialSplash));
 }
 
@@ -55,7 +78,21 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
   @override
   void initState() {
     super.initState();
+    ctrlForNotifications = ctrl;
     ctrl.initSession();
+    FcmNotificationService.notificationOpenMessages.stream.listen((message) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = appNavigatorKey.currentContext;
+        if (context != null) openRemoteNotification(context, ctrl, message.data);
+      });
+    });
+    final initialOpenMessage = FcmNotificationService.initialOpenMessage;
+    if (initialOpenMessage != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = appNavigatorKey.currentContext;
+        if (context != null) openRemoteNotification(context, ctrl, initialOpenMessage!.data);
+      });
+    }
   }
 
   @override
@@ -86,6 +123,7 @@ class _TwoSMemberAppState extends State<TwoSMemberApp> {
         }
 
         return MaterialApp(
+          navigatorKey: appNavigatorKey,
           debugShowCheckedModeBanner: false,
           title: AppConfig.appName,
           theme: ThemeData(
