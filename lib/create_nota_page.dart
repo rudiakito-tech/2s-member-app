@@ -29,7 +29,8 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
   MemberUser? _foundMember;
   List<MemberUser> _suggestions = [];
   bool _isTempMode = false, _saving = false, _uploadingBefore = false, _uploadingAfter = false, _isCostConfirmed = true, _checkingVoucher = false;
-  String _beforePhotoUrl = '', _afterPhotoUrl = '', _paymentStatus = 'Belum Bayar', _paymentMethod = 'Cash / Tunai', _branch = '2S Service Pusat';
+  String _beforePhotoUrl = '', _afterPhotoUrl = '', _paymentStatus = 'Belum Bayar', _paymentMethod = 'Cash / Tunai';
+  String? _branchId;
 
   // VOUCHER TERPILIH (BISA VOUCHER MILIK PELANGGAN ATAU VOUCHER DISKON EVENT)
   AppliedServiceVoucher? _selectedVoucher;
@@ -67,6 +68,19 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
       disc += _selectedVoucher!.discountAmount;
     }
     return (sub - disc).clamp(0, 999999999);
+  }
+
+  BranchItem? _selectedBranch(List<BranchItem> branches) {
+    if (_branchId != null) {
+      for (final branch in branches) {
+        if (branch.id == _branchId) return branch;
+      }
+      return null;
+    }
+    for (final branch in branches) {
+      if (branch.isMainBranch) return branch;
+    }
+    return branches.isEmpty ? null : branches.first;
   }
 
   String get _currentTargetPhone {
@@ -459,6 +473,12 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
   Future<void> _saveNota() async {
     final rawPhone = _phoneC.text.trim().toUpperCase(), isTemp = rawPhone.startsWith('TEMP-');
     final phone = isTemp ? rawPhone : widget.ctrl.normalizePhone(_phoneC.text);
+    final branches = widget.ctrl.branches.where((branch) => branch.isActive).toList();
+    final branch = _selectedBranch(branches);
+    if (branch == null) {
+      _showMsg('Pilih cabang aktif sebelum menyimpan nota.', isError: true);
+      return;
+    }
     if (!isTemp && phone.length < 9) { _showMsg('Nomor HP wajib diisi atau klik Tanpa No. HP.', isError: true); return; }
     if (_nameC.text.trim().isEmpty || _brandC.text.trim().isEmpty || _typeC.text.trim().isEmpty || _damageC.text.trim().isEmpty) {
       _showMsg('Nama, Merek, Type, & Kerusakan wajib diisi.', isError: true);
@@ -506,8 +526,8 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
       custPhone: phone, custName: _nameC.text.trim(), brand: _brandC.text.trim(), deviceType: _typeC.text.trim(),
       complaint: _damageC.text.trim(), repairAction: repairText, cost: totalCost, warrantyDays: mainWarr,
       paymentStatus: _paymentStatus, paidAmount: _paymentStatus == 'Lunas' ? totalCost : (_paymentStatus == 'DP' ? dpVal : 0),
-      beforePhotoUrl: _beforePhotoUrl, afterPhotoUrl: _afterPhotoUrl, branchName: _branch,
-      branchAddress: _branch == '2S Service Pusat' ? 'Jl. Contoh Alamat Toko No. 12' : 'Jl. Contoh Cabang Kedua No. 45',
+      beforePhotoUrl: _beforePhotoUrl, afterPhotoUrl: _afterPhotoUrl, branchName: branch.name,
+      branchAddress: branch.address,
       technician: _techC.text.trim(), laborCost: _num(_laborC), customerPartsCost: _num(_partsC),
       discount: _num(_discC) + (appliedVoucher?.discountAmount ?? 0),
       voucherCode: appliedVoucher?.code ?? '',
@@ -752,7 +772,21 @@ class _CreateNotaPageState extends State<CreateNotaPage> {
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('2. Perangkat, Cabang & Teknisi', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: JpColors.navy)),
           const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: _branch, decoration: const InputDecoration(labelText: 'Cabang Tempat Service', border: OutlineInputBorder()), items: ['2S Service Pusat', '2S Service Cabang 2'].map((b) => DropdownMenuItem(value: b, child: Text(b))).toList(), onChanged: (v) => setState(() => _branch = v ?? '2S Service Pusat')),
+          ListenableBuilder(
+            listenable: widget.ctrl,
+            builder: (context, _) {
+              final branches = widget.ctrl.branches.where((branch) => branch.isActive).toList();
+              final selectedBranch = _selectedBranch(branches);
+              return DropdownButtonFormField<String>(
+                key: ValueKey(selectedBranch?.id),
+                value: selectedBranch?.id,
+                decoration: const InputDecoration(labelText: 'Cabang Tempat Service', border: OutlineInputBorder()),
+                hint: Text(branches.isEmpty ? 'Memuat daftar cabang...' : 'Pilih cabang'),
+                items: branches.map((branch) => DropdownMenuItem(value: branch.id, child: Text(branch.name))).toList(),
+                onChanged: branches.isEmpty ? null : (id) => setState(() => _branchId = id),
+              );
+            },
+          ),
           const SizedBox(height: 8),
           Row(children: [
             Expanded(child: TextField(controller: _techC, decoration: const InputDecoration(labelText: 'Teknisi (opsional)', border: OutlineInputBorder()))),
